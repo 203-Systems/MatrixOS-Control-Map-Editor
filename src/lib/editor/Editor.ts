@@ -864,6 +864,7 @@ export class Editor {
                     return;
                 } else {
                     this.deviceTransferProgress = (section + 1) / totalSections;
+                    this.updateCallback();
                     console.log(`Device UAD Data fetched for section ${section + 1} / ${totalSections}`);
                 }
 
