@@ -221,7 +221,14 @@ export class Editor {
             this.editorStateViewerCloseable = false;
         }
 
-        if(state == EditorState.PARSING_UAD_ERROR || state == EditorState.GENERATING_UAD_ERROR)
+        if(
+            state == EditorState.PARSING_UAD_ERROR ||
+            state == EditorState.GENERATING_UAD_ERROR ||
+            state == EditorState.SENDING_NEW_UAD_META_ERROR ||
+            state == EditorState.UPLOAD_ERROR ||
+            state == EditorState.DEVICE_SAVING_UAD_ERROR ||
+            state == EditorState.DEVICE_LOADING_UAD_ERROR
+        )
         {
             this.editorStateViewerShowError = true;
         }
@@ -429,7 +436,7 @@ export class Editor {
                     this.loadUAD(uad);
                     this.updateEditorState(EditorState.IMPORT_FROM_UADA_COMPLETED);
                 } catch (error) {
-                    this.errorMessage = "Failed to parse UAD: " + error.message;
+                    this.errorMessage = "Failed to parse map: " + error.message;
                     this.updateEditorState(EditorState.PARSING_UAD_ERROR);
                     console.error(this.errorMessage);
                     return;
@@ -447,7 +454,7 @@ export class Editor {
         try {
             uad = this.generateUAD();
         } catch (error) {
-            this.errorMessage = "Failed to generate UAD: " + error.message;
+            this.errorMessage = "Failed to generate map: " + error.message;
             this.updateEditorState(EditorState.GENERATING_UAD_ERROR);
             console.error(this.errorMessage);
             return;
@@ -732,13 +739,19 @@ export class Editor {
             try {
                 uad = this.generateUAD();
             } catch (error) {
-                this.errorMessage = "Failed to generate UAD: " + error.message;
+                this.errorMessage = "Failed to generate map: " + error.message;
                 this.updateEditorState(EditorState.GENERATING_UAD_ERROR);
                 console.error(this.errorMessage);
                 return;
             }
 
             let uad_encoded = cbor.encode(uad);
+
+            if (this.deviceDesc !== undefined && uad_encoded.length > this.deviceDesc.maxUADSize) {
+                this.errorMessage = `Generated map is too large for the device (${uad_encoded.length} > ${this.deviceDesc.maxUADSize} bytes)`;
+                this.updateEditorState(EditorState.SENDING_NEW_UAD_META_ERROR);
+                throw new Error(this.errorMessage);
+            }
             
 
             // Tell device to expect new UAD
@@ -758,8 +771,13 @@ export class Editor {
             var reponse = await this.requestReportToDevice(this.device, command);
 
             if(reponse[0] !== HIDCommand.ACK || reponse[1] !== HIDCommand.UAD_STATUS + HIDResponse) {
+                if (reponse[0] === HIDCommand.ERR && reponse[1] === (HIDCommand.UAD_STATUS | HIDWrite) && reponse[2] === 3 && this.deviceDesc !== undefined) {
+                    this.errorMessage = `Generated map is too large for the device (${uad_encoded.length} > ${this.deviceDesc.maxUADSize} bytes)`;
+                } else {
+                    this.errorMessage = "Failed to send map metadata to device";
+                }
                 this.updateEditorState(EditorState.SENDING_NEW_UAD_META_ERROR);
-                throw new Error("Failed to send UAD Status");
+                throw new Error(this.errorMessage);
                 return;
             }
 
@@ -777,12 +795,14 @@ export class Editor {
 
                 if(reponse[0] === HIDCommand.ACK && reponse[1] === HIDCommand.UAD_DATA + HIDResponse && reponse[2] === (section & 0xFF)) {
                     this.deviceTransferProgress = (section + 1) / totalSections;
-                    console.log(`Sent UAD Data section ${section + 1} / ${totalSections}`);
+                    this.updateCallback();
+                    console.log(`Sent map data section ${section + 1} / ${totalSections}`);
                     continue;
                 } else {
+                    this.errorMessage = `Failed to send map payload section ${section + 1} / ${totalSections}`;
                     this.updateEditorState(EditorState.UPLOAD_ERROR);
-                    console.log(`Failed to send UAD Data section ${section + 1} / ${totalSections}`);
-                    throw new Error("Failed to send UAD Data");
+                    console.log(`Failed to send map data section ${section + 1} / ${totalSections}`);
+                    throw new Error(this.errorMessage);
                 }
             }
 
@@ -793,12 +813,17 @@ export class Editor {
             var reponse = await this.requestReportToDevice(this.device, command);
 
             if(reponse[0] !== HIDCommand.ACK || reponse[1] !== HIDCommand.UAD_SAVE + HIDWrite) {
+                if (reponse[0] === HIDCommand.ERR && reponse[1] === (HIDCommand.UAD_SAVE | HIDWrite)) {
+                    this.errorMessage = `Device failed to save map (error code ${reponse[2]})`;
+                } else {
+                    this.errorMessage = "Device failed to save map";
+                }
                 this.updateEditorState(EditorState.DEVICE_SAVING_UAD_ERROR);
-                throw new Error("Device failed to save UAD");
+                throw new Error(this.errorMessage);
                 return;
             }
 
-            console.log("UAD Saved Successfully");
+            console.log("Map saved successfully");
 
             // Tell device to load UAD
             this.updateEditorState(EditorState.DEVICE_LOADING_UAD);
@@ -807,14 +832,22 @@ export class Editor {
             var reponse = await this.requestReportToDevice(this.device, command);
 
             if(reponse[0] !== HIDCommand.ACK || reponse[1] !== HIDCommand.UAD_LOAD + HIDWrite) {
+                if (reponse[0] === HIDCommand.ERR && reponse[1] === (HIDCommand.UAD_LOAD | HIDWrite)) {
+                    this.errorMessage = `Device failed to load map (error code ${reponse[2]})`;
+                } else {
+                    this.errorMessage = "Device failed to load map";
+                }
                 this.updateEditorState(EditorState.DEVICE_LOADING_UAD_ERROR);
-                throw new Error("Device failed to load UAD");
+                throw new Error(this.errorMessage);
                 return;
             }
 
             this.updateEditorState(EditorState.UPLOAD_TO_DEVICE_COMPLETED);
-            console.log("Device UAD Loaded Successfully");
+            console.log("Device map loaded successfully");
         } catch (error) {
+            if (error instanceof Error && (!this.errorMessage || this.errorMessage === "Unknown Error")) {
+                this.errorMessage = error.message;
+            }
             this.updateEditorState(EditorState.UPLOAD_ERROR);
             console.error(error);
         }
@@ -834,18 +867,18 @@ export class Editor {
             
             if (deviceUADStatus === undefined) {
                 this.updateEditorState(EditorState.FETCHING_UAD_STATUS_ERROR);
-                console.log("Failed to get device UAD Status");
+                console.log("Failed to get device map status");
                 // alert("Failed to get device UAD Status");
                 return;
             } else {
-                console.log("Device UAD Status fetched");
+                console.log("Device map status fetched");
                 console.log(deviceUADStatus);
             }
 
             if(!deviceUADStatus.loaded) {
                 // alert("Device does not have a control map loaded");
                 this.updateEditorState(EditorState.DEVICE_UAD_NOT_LOADED);
-                console.log("Device UAD is not loaded");
+                console.log("Device map is not loaded");
                 return;
             }
 
@@ -860,12 +893,12 @@ export class Editor {
 
                 if (deviceUADData === undefined) {
                     this.updateEditorState(EditorState.IMPORT_ERROR);
-                    console.log(`Failed to get device UAD Data section ${section + 1} / ${totalSections}`);
+                    console.log(`Failed to get device map data section ${section + 1} / ${totalSections}`);
                     return;
                 } else {
                     this.deviceTransferProgress = (section + 1) / totalSections;
                     this.updateCallback();
-                    console.log(`Device UAD Data fetched for section ${section + 1} / ${totalSections}`);
+                    console.log(`Device map data fetched for section ${section + 1} / ${totalSections}`);
                 }
 
                 if (deviceUADData.section === section) {
@@ -877,7 +910,7 @@ export class Editor {
                 else
                 {
                     this.updateEditorState(EditorState.IMPORT_ERROR);
-                    console.log(`Failed to get device UAD Data section ${section + 1} / ${totalSections}`);
+                    console.log(`Failed to get device map data section ${section + 1} / ${totalSections}`);
                     return;
                 }
 
@@ -888,7 +921,7 @@ export class Editor {
             try {
                 this.loadUAD(uad);
             } catch (error) {
-                this.errorMessage = "Failed to parse UAD: " + error.message;
+                this.errorMessage = "Failed to parse map: " + error.message;
                 this.updateEditorState(EditorState.PARSING_UAD_ERROR);
                 console.error(this.errorMessage);
                 return;
