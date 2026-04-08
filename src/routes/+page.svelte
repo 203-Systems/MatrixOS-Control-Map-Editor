@@ -238,17 +238,22 @@
 
     <Popup title={editorStatePopupTitle} bind:show={editorStateViewer} bind:closeable={editorStateViewerCloseable}>
         <div class="editor-state-popup">
-            <span>{editorStatePopupDesc[editorState]}</span>
+            <span class="popup-status">{editorStatePopupDesc[editorState]}</span>
             {#if editorState == EditorState.UPLOADING_TO_DEVICE || editorState == EditorState.IMPORTING_FROM_DEVICE}
-                <progress max="100" value={deviceTransferProgress * 100}></progress>
+                <div class="progress-wrap">
+                    <progress max="100" value={deviceTransferProgress * 100}></progress>
+                    <span class="progress-label">{Math.round(deviceTransferProgress * 100)}%</span>
+                </div>
             {/if}
             <!-- {#if editorStateViewerCloseable}
                 <button on:click={() => editorStateViewer = false}>{$t('editor.close')}</button>
             {/if} -->
             {#if editorStateViewerShowError}
-                <span class="popup-error">{errorMessage}</span>
+                <div class="popup-error">
+                    <span class="popup-error-message">{errorMessage}</span>
+                </div>
             {/if}
-            <button on:click={() => {editorStateViewerCloseable && (editorStateViewer = false)}} style = "opacity: {editorStateViewerCloseable ?  '1'  : '0'}">{$t('editor.close')}</button>
+            <button class="popup-close" on:click={() => {editorStateViewerCloseable && (editorStateViewer = false)}} style = "opacity: {editorStateViewerCloseable ?  '1'  : '0'}">{$t('editor.close')}</button>
         </div>
     </Popup>
 
@@ -468,7 +473,6 @@
 
 
     .popup-error {
-        filter: drop-shadow(0 0 12px rgba(255, 0, 0, 0.25));
         border: 1px solid red;
     }
 
@@ -558,38 +562,75 @@
 
     .editor-state-popup {
         width: 500px;
-        height: 200px;
-
+        min-height: 220px;
         max-width: 80vw;
         max-height: 80vw;
 
         display: flex;
         flex-direction: column;
-        justify-content: flex-start; /* Align items at the top initially */
+        justify-content: flex-start;
         align-items: center;
-
+        gap: 20px;
         margin-top: 1rem;
+        color: #231f20;
 
-        /* Ensure content fills space except for the button */
-        > :not(button) {
-            flex-grow: 1; /* Allow content to expand */
-            display: flex; /* Enable flex for child spacing if needed */
-            justify-content: center; /* Center content horizontally */
-            align-items: center; /* Center content vertically */
-            width: 100%; /* Ensure content spans full width */
+        .popup-status {
+            width: 100%;
+            text-align: center;
+            font-family: Inter, sans-serif;
+            font-size: 1.25rem;
+            line-height: 1.35;
+            color: #31292b;
+        }
+
+        .progress-wrap {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .progress-label {
+            align-self: flex-end;
+            font-family: Inter, sans-serif;
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: #6a5c60;
+        }
+
+        .popup-error {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 14px 16px;
+            border-radius: 10px;
+            border: 1px solid #e7b4ba;
+            background-color: #fff3f4;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .popup-error-message {
+            font-family: Inter, sans-serif;
+            font-size: 1rem;
+            line-height: 1.45;
+            color: #5e1f28;
+            overflow-wrap: break-word;
+            white-space: pre-wrap;
+            width: 100%;
         }
 
         button {
-            margin-top: auto; /* Push the button to the bottom */
+            margin-top: auto;
             border-radius: 6px;
 
             width: 80px;
             height: 40px;
+            padding: 0;
 
             background-color: #dadada;
             border: 1px solid #cecece;
 
-            transition: background-color 0.2s ease;
             cursor: pointer;
 
             display: flex;
@@ -614,11 +655,14 @@
 
         span {
             font-family: Inter, sans-serif;
-            font-size: 1.3rem;
         }
 
         progress {
             width: 100%;
+            height: 12px;
+            border-radius: 999px;
+            overflow: hidden;
+            accent-color: #c44b5c;
         }
     }
 
