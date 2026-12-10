@@ -11,7 +11,7 @@
     import type { ControlModule, Rect } from "$lib/modules/Module";
 
     import { DocumentImport, DocumentExport, Upload, Download, Settings, Locked, SplitScreen } from "carbon-icons-svelte";
-    import { onMount } from "svelte";
+    import { onDestroy, onMount } from "svelte";
 
     import {t, locale, locales} from "$lib/translations";
 
@@ -203,6 +203,29 @@
 
     $: showProgress = editorState == EditorState.UPLOADING_TO_DEVICE || editorState == EditorState.IMPORTING_FROM_DEVICE;
 
+    // A finished upload closes itself after a few seconds: next to the close button a ring runs down,
+    // the seconds left in it.
+    const AUTO_CLOSE_MS = 3000;
+    let autoCloseTimer: ReturnType<typeof setTimeout> | undefined;
+    let autoCloseTick: ReturnType<typeof setInterval> | undefined;
+    let secondsLeft = 0;
+    $: autoClosing = editorStateViewer && editorState == EditorState.UPLOAD_TO_DEVICE_COMPLETED;
+    $: armAutoClose(autoClosing);
+    function stopAutoClose() {
+        clearTimeout(autoCloseTimer);
+        clearInterval(autoCloseTick);
+        autoCloseTimer = autoCloseTick = undefined;
+    }
+    function armAutoClose(on: boolean) {
+        stopAutoClose();
+        if (!on) return;
+        const deadline = Date.now() + AUTO_CLOSE_MS;
+        secondsLeft = Math.ceil(AUTO_CLOSE_MS / 1000);
+        autoCloseTick = setInterval(() => (secondsLeft = Math.max(1, Math.ceil((deadline - Date.now()) / 1000))), 100);
+        autoCloseTimer = setTimeout(() => (editorStateViewer = false), AUTO_CLOSE_MS);
+    }
+    onDestroy(stopAutoClose);
+
     onMount(async () => {
         if (browser && localStorage.getItem("settings") != null) {
             settings = JSON.parse(localStorage.getItem("settings"));
@@ -327,6 +350,15 @@
                 </div>
             {/if}
             <div class="popup-buttons">
+                {#if autoClosing}
+                    <span class="auto-close" aria-hidden="true">
+                        <svg viewBox="0 0 28 28">
+                            <circle class="auto-close-track" cx="14" cy="14" r="12" />
+                            <circle class="auto-close-left" cx="14" cy="14" r="12" style="animation-duration: {AUTO_CLOSE_MS}ms" />
+                        </svg>
+                        <span class="auto-close-seconds">{secondsLeft}</span>
+                    </span>
+                {/if}
                 <button class="btn" on:click={() => {editorStateViewerCloseable && (editorStateViewer = false)}} style="visibility: {editorStateViewerCloseable ? 'visible' : 'hidden'}">{$t('editor.close')}</button>
             </div>
         </div>
@@ -490,7 +522,7 @@
     }
 
     .stage {
-        width: min(560px, 100%, calc(100vh - 190px));
+        width: min(672px, 100%, calc(100vh - 190px));
         min-width: 280px;
         flex-shrink: 0;
     }
@@ -505,7 +537,7 @@
     }
 
     .layer-bar-inner {
-        width: min(560px, 100%);
+        width: min(672px, 100%);
     }
 
     .model-picker {
@@ -582,7 +614,7 @@
         }
 
         .stage {
-            width: min(560px, 100%);
+            width: min(672px, 100%);
         }
     }
 
@@ -629,6 +661,49 @@
         transition: width 0.2s ease;
     }
 
+    /* Next to the close button: how long until it closes by itself. */
+    .auto-close {
+        position: relative;
+        width: 28px;
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+
+        svg {
+            position: absolute;
+            inset: 0;
+            transform: rotate(-90deg); /* Runs down from the top */
+        }
+
+        circle {
+            fill: none;
+            stroke-width: 2.5;
+        }
+    }
+
+    .auto-close-track {
+        stroke: rgba(255, 255, 255, 0.1);
+    }
+
+    .auto-close-left {
+        stroke: var(--text-strong);
+        stroke-linecap: round;
+        stroke-dasharray: 75.4; /* 2πr */
+        animation: run-down linear forwards;
+    }
+
+    .auto-close-seconds {
+        font-family: var(--mono);
+        font-size: 0.78rem;
+        color: var(--text-strong);
+    }
+
+    @keyframes run-down {
+        from { stroke-dashoffset: 0; }
+        to { stroke-dashoffset: 75.4; }
+    }
+
     .progress-label {
         font-family: var(--mono);
         font-size: 0.78rem;
@@ -655,6 +730,8 @@
     .popup-buttons {
         display: flex;
         justify-content: flex-end;
+        align-items: center;
+        gap: 10px;
     }
 
     .settings-popup {

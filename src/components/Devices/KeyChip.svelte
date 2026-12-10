@@ -40,10 +40,12 @@
     }
 
     // A knob: a ring from 7 to 5 o'clock, lit up to the value (from the top when bipolar), and its pointer.
-    const KNOB_R = 31;
+    // The ring is open at the bottom: its center sits low so the ring itself is centered.
+    const KNOB_R = 32;
+    const KNOB_CY = 55;
     const knobPoint = (angle: number, r: number) => {
         const a = (angle * Math.PI) / 180;
-        return [50 + r * Math.sin(a), 50 - r * Math.cos(a)];
+        return [50 + r * Math.sin(a), KNOB_CY - r * Math.cos(a)];
     };
     function arc(from: number, to: number): string {
         if (Math.abs(to - from) < 0.5) return "";
@@ -59,11 +61,11 @@
         return {
             ring: arc(-135, 135),
             lit: g.bipolar ? arc(Math.min(0, angle), Math.max(0, angle)) : arc(-135, angle),
-            pointer: `M50 50 L${px.toFixed(2)} ${py.toFixed(2)}`,
+            pointer: `M50 ${KNOB_CY} L${px.toFixed(2)} ${py.toFixed(2)}`,
         };
     }
 
-    // An XY pad: its frame, the crosshair through the point, and the point.
+    // An XY pad: the pad lit, and the point white on it.
     function xy(g: Extract<ModuleGlyph, { kind: "xy" }>) {
         return { x: 28 + 44 * clamp01(g.x), y: 72 - 44 * clamp01(g.y) };
     }
@@ -135,8 +137,8 @@
         </svg>
     </div>
 {:else if glyph}
-    <div class="action-chip picture">
-        <svg viewBox="0 0 100 100" aria-hidden="true">
+    <div class="action-chip" class:picture={!glyph.label} class:with-icon={glyph.label} class:glyph={glyph.label}>
+        <svg class="chip-icon" viewBox="0 0 100 100" aria-hidden="true">
             {#if glyph.kind === "fader"}
                 {@const f = fader(glyph)}
                 <rect class="track" x={f.track.x} y={f.track.y} width={f.track.w} height={f.track.h} rx="5" />
@@ -152,12 +154,12 @@
                 <path class="line" d={k.pointer} />
             {:else if glyph.kind === "xy"}
                 {@const p = xy(glyph)}
-                <rect class="line dim thin" x="16" y="16" width="68" height="68" rx="12" />
-                <path class="line dim thin" d="M{p.x} 22 V78 M22 {p.y} H78" />
+                <rect class="pad" x="14" y="14" width="72" height="72" rx="14" />
                 <circle class="halo" cx={p.x} cy={p.y} r="15" />
                 <circle cx={p.x} cy={p.y} r="8.5" />
             {/if}
         </svg>
+        {#if glyph.label}<span class="chip-subtitle" style="--chars: {glyph.label.length}">{glyph.label}</span>{/if}
     </div>
 {:else if note}
     <div class="action-chip">
@@ -244,6 +246,10 @@
             fill: rgba(250, 250, 250, 0.2);
         }
 
+        .pad {
+            fill: rgba(250, 250, 250, 0.26);
+        }
+
         .track {
             fill: rgba(250, 250, 250, 0.32);
         }
@@ -266,19 +272,27 @@
         }
     }
 
+    /* Every icon and picture gets the same box, so labels on keys side by side line up. */
     .with-icon {
         gap: 3cqw;
         padding: 0 4cqw;
 
         .chip-icon {
             flex: none;
-            width: 30cqw;
-            height: 30cqw;
+            width: 36cqw;
+            height: 36cqw;
         }
 
         &.icon-only .chip-icon {
             width: 44cqw;
             height: 44cqw;
+        }
+    }
+
+    .glyph {
+        /* A long label ("CC 100/127") gets smaller rather than cut. */
+        .chip-subtitle {
+            font-size: min(12.5cqw, calc(108cqw / var(--chars)));
         }
     }
 

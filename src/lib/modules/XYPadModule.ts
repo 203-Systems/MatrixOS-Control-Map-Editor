@@ -1,5 +1,5 @@
 import type { ControlModule, ModuleCell, ModuleExportContext, ModuleOutputData, Rect } from "./Module";
-import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, levelColor, mixColor, outputName, vividColor } from "./Module";
+import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, mixColor, outputName, outputPairShort, vividColor } from "./Module";
 import XYPadModuleBody from "/src/components/modules/XYPadModuleBody.svelte";
 import { CenterSquare } from "carbon-icons-svelte";
 
@@ -133,20 +133,25 @@ export class XYPadModule implements ControlModule {
         this.data.size = { w: this.rect.w, h: this.rect.h };
     }
 
-    // The pad at rest, as the firmware draws it: lit in its color, the crosshair through the default
-    // point brighter, the point white hot. A one key pad at rest is just its color.
+    // The pad at rest, as the firmware draws it: its color at full brightness, the default point's
+    // key white (shared with the next keys when the point is between them). A one key pad shows a
+    // picture of itself instead.
     cell(localX: number, localY: number): ModuleCell {
         const { w, h } = this.rect;
-        if (w === 1 && h === 1) return { color: this.data.color, glyph: { kind: "xy", x: this.data.defaultX / 100, y: this.data.defaultY / 100 } };
+        if (w === 1 && h === 1) {
+            return {
+                color: this.data.color,
+                glyph: {
+                    kind: "xy", x: this.data.defaultX / 100, y: this.data.defaultY / 100,
+                    label: outputPairShort(this.data.outputX, this.data.outputY),
+                },
+            };
+        }
         const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
         const dx = localX - this.data.defaultX / 100 * (w - 1);
         const dy = localY - (1 - this.data.defaultY / 100) * (h - 1);
-        const column = clamp01(1 - Math.abs(dx));
-        const row = clamp01(1 - Math.abs(dy));
         const glow = clamp01(1 - Math.sqrt(dx * dx + dy * dy));
-        const core = glow * glow * (3 - 2 * glow);
-        const level = Math.min(1, 0.22 + 0.18 * Math.max(column, row) + 0.6 * core);
-        return { color: mixColor(levelColor(this.data.color, level), "#ffffff", core * 0.55), flat: true };
+        return { color: mixColor(this.data.color, "#ffffff", glow * glow * (3 - 2 * glow)), flat: true };
     }
 
     summary(): string {

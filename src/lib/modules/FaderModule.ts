@@ -1,5 +1,5 @@
 import type { ControlModule, ModuleCell, ModuleExportContext, ModuleOutputData, Rect } from "./Module";
-import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, levelColor, outputSummary, segmentFill, vividColor } from "./Module";
+import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, levelColor, outputShort, outputSummary, segmentFill, vividColor } from "./Module";
 import FaderModuleBody from "/src/components/modules/FaderModuleBody.svelte";
 import { SettingsAdjust } from "carbon-icons-svelte";
 
@@ -132,7 +132,10 @@ export class FaderModule implements ControlModule {
             // One key: its color around a picture of the fader at its default.
             return {
                 color: this.data.color,
-                glyph: { kind: "fader", value: this.data.defaultValue / 100, bipolar: this.data.bipolar, horizontal: this.data.horizontal },
+                glyph: {
+                    kind: "fader", value: this.data.defaultValue / 100, bipolar: this.data.bipolar, horizontal: this.data.horizontal,
+                    label: outputShort(this.data.output),
+                },
             };
         }
         return { color: levelColor(this.data.color, 0.04 + 0.96 * fill * fill), flat: true };

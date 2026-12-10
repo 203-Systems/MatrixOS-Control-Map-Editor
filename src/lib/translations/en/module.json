@@ -64,6 +64,8 @@
     "note.color.scale": "In scale",
     "note.color.off_scale": "Off scale",
     "note.color.pressed": "Pressed",
+    "note.pressure_color": "Blend with force",
+    "note.pressure_color_hint": "A held key fades from its own color to the pressed color as you press harder.",
     "xypad.title": "XY Pad",
     "xypad.description": "Two values at once: X across, Y up, and the pressure if you like",
     "xypad.behavior": "XY Pad",

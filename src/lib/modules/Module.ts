@@ -16,10 +16,11 @@ export type Rect = { x: number, y: number, w: number, h: number };
 export type ChipIcon = "note" | "keyboard" | "gamepad" | "layer" | "empty";
 
 // A one key control's picture on its chip, at its defaults (0-1).
-export type ModuleGlyph =
+export type ModuleGlyph = (
     | { kind: "fader", value: number, bipolar: boolean, horizontal: boolean }
     | { kind: "knob", value: number, bipolar: boolean }
-    | { kind: "xy", x: number, y: number }; // y up
+    | { kind: "xy", x: number, y: number } // y up
+) & { label?: string }; // What it sends, under the picture
 
 export type ModuleCell = {
     color: string,   // "#rrggbb" as the device would light it with the control's defaults
@@ -193,6 +194,22 @@ export function outputName(output: ModuleOutputData): string {
         case 0xF5: return `NRPN ${output.parameter}`;
     }
     return "";
+}
+
+// What an output sends, short enough for a key: "CC 1", "AT", "PB", "NRPN 5".
+export function outputShort(output: ModuleOutputData): string {
+    switch (OutputTypes[output.type]) {
+        case 0xD0: return "AT";
+        case 0xE0: return "PB";
+    }
+    return outputName(output);
+}
+
+// Two outputs on one key, X then Y: "CC 16/17", or "PB/CC 17" when they differ in kind.
+export function outputPairShort(x: ModuleOutputData, y: ModuleOutputData): string {
+    const cc = (o: ModuleOutputData) => OutputTypes[o.type] === 0xB0;
+    if (cc(x) && cc(y)) return `CC ${x.parameter}/${y.parameter}`;
+    return `${outputShort(x)}/${outputShort(y)}`;
 }
 
 export function outputSummary(output: ModuleOutputData): string {

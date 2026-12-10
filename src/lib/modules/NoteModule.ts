@@ -1,5 +1,5 @@
 import type { ControlModule, ModuleCell, ModuleExportContext, Rect } from "./Module";
-import { hexToInt, intToHex, vividColor } from "./Module";
+import { hexToInt, intToHex } from "./Module";
 import { generateNoteLayout, noteName, NOTE_NAMES, NO_NOTE, NOTE_ROOT, NOTE_SCALE } from "./NoteLayout";
 import type { NoteLayoutMode } from "./NoteLayout";
 import NoteModuleBody from "/src/components/modules/NoteModuleBody.svelte";
@@ -32,6 +32,7 @@ export type NoteModuleData = {
     scaleColor: string,
     offScaleColor: string,
     pressedColor: string,
+    pressureColor: boolean, // The pressed color follows the pressure, from the key's own color
 
     customNotes: number[], // Only for "custom": notes kept from an imported map
     customTypes: number[],
@@ -40,6 +41,17 @@ export type NoteModuleData = {
 const FLAG_VELOCITY = 1 << 0;
 const FLAG_POLY_AFTERTOUCH = 1 << 1;
 const FLAG_MPE = 1 << 2;
+const FLAG_PRESSURE_COLOR = 1 << 3;
+
+// Root and scale colors a new pad picks from, as the Note app's blue and cyan go together: the root
+// a deep color, the scale a brighter neighbour. Notes outside the scale are dark, pressed ones white.
+const NOTE_PALETTES: [string, string][] = [
+    ["#0040ff", "#00ffff"], // Blue, cyan (the Note app's)
+    ["#7000ff", "#ff40ff"], // Violet, orchid
+    ["#ff0030", "#ff8000"], // Red, orange
+    ["#00ff30", "#a0ff00"], // Green, lime
+    ["#ff0090", "#ff90c0"], // Magenta, pink
+];
 
 // 0 narrow, 1 normal (also when missing), 2 wide.
 function inTuneWidth(value: any): number {
@@ -72,7 +84,7 @@ export class NoteModule implements ControlModule {
             channel: 1,
             velocitySensitive: true,
             fixedVelocity: 127,
-            polyAftertouch: false,
+            polyAftertouch: true,
 
             mpe: false,
             mpeZone: MPE_LOWER_ZONE,
@@ -84,10 +96,21 @@ export class NoteModule implements ControlModule {
             scaleColor: "#00ffff",
             offScaleColor: "#000000",
             pressedColor: "#ffffff",
+            pressureColor: false,
 
             customNotes: [],
             customTypes: [],
         };
+    }
+
+    // A new pad: one of the palettes, picked by the hue the editor turns round for new controls.
+    vivid(hue: number): void {
+        const turn = (((hue % 360) + 360) % 360) / 360;
+        const [root, scale] = NOTE_PALETTES[Math.floor(turn * NOTE_PALETTES.length) % NOTE_PALETTES.length];
+        this.data.rootColor = root;
+        this.data.scaleColor = scale;
+        this.data.offScaleColor = "#000000";
+        this.data.pressedColor = "#ffffff";
     }
 
     layout(): { notes: number[], types: number[] } {
@@ -111,21 +134,13 @@ export class NoteModule implements ControlModule {
     }
 
 
-    // Root in the hue, the scale in a vivid neighbour 45 degrees round (as blue and cyan were), notes
-    // outside the scale a dim glow of the root, pressed white.
-    vivid(hue: number): void {
-        this.data.rootColor = vividColor(hue);
-        this.data.scaleColor = vividColor(hue - 45);
-        this.data.offScaleColor = vividColor(hue, 1, 0.16);
-        this.data.pressedColor = "#ffffff";
-    }
-
     export(ctx: ModuleExportContext): any[] {
         const { notes, types } = this.layout();
         let flags = 0;
         if (this.data.velocitySensitive) flags |= FLAG_VELOCITY;
         if (this.data.polyAftertouch) flags |= FLAG_POLY_AFTERTOUCH;
         if (this.data.mpe && ctx.touch) flags |= FLAG_MPE; // MPE slides need a touch surface
+        if (this.data.pressureColor) flags |= FLAG_PRESSURE_COLOR;
         return [
             flags,
             Math.max(1, Math.min(16, Math.round(this.data.channel))),
@@ -153,6 +168,7 @@ export class NoteModule implements ControlModule {
         this.data.velocitySensitive = (flags & FLAG_VELOCITY) !== 0;
         this.data.polyAftertouch = (flags & FLAG_POLY_AFTERTOUCH) !== 0;
         this.data.mpe = (flags & FLAG_MPE) !== 0;
+        this.data.pressureColor = (flags & FLAG_PRESSURE_COLOR) !== 0;
         this.data.channel = Number(config[1]);
         this.data.fixedVelocity = Number(config[2]);
         const colors = config[3];

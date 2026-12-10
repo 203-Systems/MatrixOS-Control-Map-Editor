@@ -64,6 +64,8 @@
     "note.color.scale": "In der Skala",
     "note.color.off_scale": "Außerhalb",
     "note.color.pressed": "Gedrückt",
+    "note.pressure_color": "Mit Druck überblenden",
+    "note.pressure_color_hint": "Eine gehaltene Taste blendet mit stärkerem Druck von ihrer eigenen Farbe zur Farbe beim Drücken über.",
     "xypad.title": "XY-Pad",
     "xypad.description": "Zwei Werte zugleich: X nach rechts, Y nach oben, auf Wunsch dazu der Druck",
     "xypad.behavior": "XY-Pad",

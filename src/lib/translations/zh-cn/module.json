@@ -64,6 +64,8 @@
     "note.color.scale": "音阶内",
     "note.color.off_scale": "音阶外",
     "note.color.pressed": "按下",
+    "note.pressure_color": "按力度渐变",
+    "note.pressure_color_hint": "按住的键随力度从它本来的颜色渐变到按下的颜色，越用力越接近。",
     "xypad.title": "XY 控制板",
     "xypad.description": "同时控制两个值：横向是 X，纵向是 Y，还可以加上压力",
     "xypad.behavior": "XY 控制板",

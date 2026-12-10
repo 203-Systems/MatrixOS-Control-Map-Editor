@@ -136,5 +136,10 @@
             <ColorPicker bind:value={data.pressedColor} label={$t("module.note.color.pressed")} />
         </div>
     </div>
+    <div class="setting-row">
+        <span>{$t("module.note.pressure_color")}</span>
+        <CheckBox bind:checked={data.pressureColor} />
+    </div>
+    <div class="note-text">{$t("module.note.pressure_color_hint")}</div>
 </div>
 
