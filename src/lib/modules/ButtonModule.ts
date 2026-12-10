@@ -64,7 +64,7 @@ export class ButtonModule implements ControlModule {
         return {
             color: this.data.baseColor ?? "#000000",
             // An empty button still shows a chip, so it is not taken for an empty key.
-            chip: listChip(this.data.actions) ?? { title: "module.button.empty_chip" },
+            chip: listChip(this.data.actions) ?? { title: "module.button.empty_chip", icon: "empty" },
         };
     }
 

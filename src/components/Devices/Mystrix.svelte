@@ -1,12 +1,12 @@
 <script lang="ts">
     import type { Editor } from "$lib/editor/Editor";
     import type { KeyID } from '$lib/types/KeyID';
-    import type { ControlModule, KeyArea, Rect } from "$lib/modules/Module";
+    import type { ControlModule, ModuleCell, ModuleGlyph, Rect } from "$lib/modules/Module";
     import { hexToInt } from "$lib/modules/Module";
-    import { hasTouch } from "$lib/editor/DeviceModel";
     import { geometryEdit, setGeometryDraft, cancelGeometryEdit, commitGeometryEdit } from "$lib/editor/GeometryEdit";
     import { onDestroy, onMount } from "svelte";
     import { Close } from "carbon-icons-svelte";
+    import KeyChip from "./KeyChip.svelte";
 
     import {t} from "$lib/translations";
 
@@ -22,8 +22,9 @@
 
     type KeyView = {
         color: string | null,  // LED color, null when the key has none
-        chip?: { title: string, subtitle?: string, badge?: string }, // What a button does
+        chip?: ModuleCell["chip"], // What a button does
         cross?: boolean[],     // A 5D key's directions that have actions
+        glyph?: ModuleGlyph,   // A one key control's picture
         note?: string,         // Label drawn by a control
         module?: ControlModule,
         tiled?: boolean,       // Under a big button's pad, which draws itself
@@ -57,7 +58,7 @@
                     keys[y][x] = { color: null, module, tiled: true };
                 } else if (module) {
                     const cell = module.cell(x - module.rect.x, y - module.rect.y);
-                    keys[y][x] = { color: cell.color, note: cell.label, chip: cell.chip, cross: cell.cross, flat: cell.flat, module };
+                    keys[y][x] = { color: cell.color, note: cell.label, chip: cell.chip, cross: cell.cross, glyph: cell.glyph, flat: cell.flat, module };
                 } else {
                     keys[y][x] = { color: null };
                 }
@@ -225,7 +226,7 @@
         return `grid-column: ${rect.x + 1} / span ${rect.w}; grid-row: ${rect.y + 1} / span ${rect.h};`;
     }
 
-    // ---- Virtual travel of the selected module ----
+    // ---- Where the keys are ----
 
     // Key positions in the device's padding box, measured from the keys (layout values, so a CSS
     // transform around the device does not matter).
@@ -248,39 +249,6 @@
         observer.observe(device);
     });
     onDestroy(() => observer?.disconnect());
-
-    let travel: KeyArea | undefined = undefined;
-    $: {
-        updateCount;
-        renderTick;
-        travel = $hasTouch && !$geometryEdit ? selectedModule?.travelArea?.() : undefined;
-    }
-
-    // A 5D key's cross: tap in the middle, an arm for each direction; bright where there are actions.
-    const crossArms = [
-        { slot: 1, d: "M50 12 L40 26 H60 Z" },
-        { slot: 2, d: "M50 88 L40 74 H60 Z" },
-        { slot: 3, d: "M12 50 L26 40 V60 Z" },
-        { slot: 4, d: "M88 50 L74 40 V60 Z" },
-    ];
-
-    // Key edges sit in the middle of the gaps; the area is cut to the grid.
-    function travelStyle(t: KeyArea, g: typeof grid): string {
-        const clip = (v: number) => Math.max(0, Math.min(SIZE, v));
-        const px = (v: number, origin: number) => origin + clip(v) * g.pitch - g.gap / 2;
-        const left = px(t.x0, g.ox), right = px(t.x1, g.ox);
-        const top = px(t.y0, g.oy), bottom = px(t.y1, g.oy);
-        return `left: ${left}px; top: ${top}px; width: ${right - left}px; height: ${bottom - top}px;`;
-    }
-
-    // The label goes in the corner farthest from the module, so it does not cover it.
-    function travelCorner(t: KeyArea, module: ControlModule | undefined): string {
-        if (!module) return "top left";
-        const { x, y, w, h } = module.rect;
-        const vertical = (y - t.y0) >= (t.y1 - (y + h)) ? "top" : "bottom";
-        const horizontal = (x - t.x0) >= (t.x1 - (x + w)) ? "left" : "right";
-        return `${vertical} ${horizontal}`;
-    }
 
     // ---- Moving and resizing the selected control ----
 
@@ -342,11 +310,6 @@
     $: barSide = editing === undefined ? "" : editing.rect.x + editing.rect.w / 2 >= SIZE - 1.5 ? "end"
         : editing.rect.x + editing.rect.w / 2 <= 1.5 ? "start" : "";
 
-    // "4" for a fader's length, "4×4" for an XY pad's area.
-    function travelText(module: ControlModule | undefined): string {
-        const data = module?.data ?? {};
-        return data.virtualWidth !== undefined ? `${data.virtualWidth}×${data.virtualHeight}` : `${data.virtualLength}`;
-    }
 </script>
 
 <svelte:window on:pointermove={onPointerMove} on:pointerup={onPointerUp} on:pointercancel={onPointerUp} />
@@ -371,29 +334,8 @@
                 on:pointerdown={(e) => onPointerDown(e, x, y)}
             >
                 <div class="key" class:lit class:dark-label={darkLabel(key.color)} style="clip-path: {getCornerClip(x, y)}">
-                    {#if key.chip}
-                        <!-- What a button does sits on a frosted chip over the pad, whatever its LED -->
-                        <div class="action-chip">
-                            <span class="chip-title">{$t(key.chip.title)}</span>
-                            {#if key.chip.subtitle !== undefined || key.chip.badge}
-                                <span class="chip-subtitle">
-                                    {#if key.chip.subtitle !== undefined}{$t(key.chip.subtitle)}{/if}
-                                    {#if key.chip.badge}<span class="chip-more">{key.chip.badge}</span>{/if}
-                                </span>
-                            {/if}
-                        </div>
-                    {:else if key.cross}
-                        <div class="action-chip cross-chip">
-                            <svg viewBox="0 0 100 100" aria-hidden="true">
-                                {#each crossArms as arm}
-                                    <path d={arm.d} class:on={key.cross[arm.slot]} />
-                                {/each}
-                                <circle cx="50" cy="50" r="10" class:on={key.cross[0]} />
-                            </svg>
-                        </div>
-                    {:else if key.note}
-                        <span class="key-note">{key.note}</span>
-                    {/if}
+                    <!-- What the key does sits on a frosted chip over the pad, whatever its LED -->
+                    <KeyChip chip={key.chip} cross={key.cross} glyph={key.glyph} note={key.note} />
                 </div>
             </div>
         {/each}
@@ -406,15 +348,7 @@
             <div class="key" class:lit class:dark-label={darkLabel(tile.color)}>
                 {#if tile.chip}
                     <div class="tile-chip-box" style={tileChipStyle(tile.module.rect)}>
-                        <div class="action-chip">
-                            <span class="chip-title">{$t(tile.chip.title)}</span>
-                            {#if tile.chip.subtitle !== undefined || tile.chip.badge}
-                                <span class="chip-subtitle">
-                                    {#if tile.chip.subtitle !== undefined}{$t(tile.chip.subtitle)}{/if}
-                                    {#if tile.chip.badge}<span class="chip-more">{tile.chip.badge}</span>{/if}
-                                </span>
-                            {/if}
-                        </div>
+                        <KeyChip chip={tile.chip} />
                     </div>
                 {/if}
             </div>
@@ -443,12 +377,6 @@
                     on:pointerdown|stopPropagation on:click|stopPropagation={deleteSelected}>
                 <Close size={16}/>
             </button>
-        </div>
-    {/if}
-
-    {#if travel && grid.pitch > 0}
-        <div class="travel-frame" style={travelStyle(travel, grid)}>
-            <span class="travel-tag {travelCorner(travel, selectedModule)}">{travel && travelText(selectedModule)} {$t("module.keys_unit")}</span>
         </div>
     {/if}
 
@@ -728,80 +656,6 @@
         }
     }
 
-    /* The old editor's label box, now dark and frosted so it reads on any pad or LED color. */
-    .action-chip {
-        width: 76%;
-        height: 76%;
-        box-sizing: border-box;
-        padding: 0 6cqw;
-        border-radius: 7cqw;
-
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 4cqw;
-
-        background: var(--chip-bg);
-        -webkit-backdrop-filter: blur(6px) saturate(1.4);
-        backdrop-filter: blur(6px) saturate(1.4);
-        border: 1px solid rgba(255, 255, 255, 0.1);
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 1px 4px rgba(0, 0, 0, 0.25);
-        color: #fafafa;
-    }
-
-    .chip-title {
-        max-width: 100%;
-        font-family: var(--sans);
-        font-size: 15cqw;
-        font-weight: 600;
-        letter-spacing: 0.01em;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .chip-subtitle {
-        max-width: 100%;
-        display: inline-flex;
-        align-items: baseline;
-        gap: 4cqw;
-        font-family: var(--mono);
-        font-size: 12.5cqw;
-        color: rgba(250, 250, 250, 0.68);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .chip-more {
-        color: rgba(250, 250, 250, 0.45);
-    }
-
-    .cross-chip {
-        padding: 0;
-
-        svg {
-            width: 78%;
-            height: 78%;
-        }
-
-        path, circle {
-            fill: rgba(250, 250, 250, 0.22);
-            transition: fill 0.15s;
-        }
-
-        .on {
-            fill: #fafafa;
-        }
-    }
-
-    .key-note {
-        font-size: 16cqw;
-        font-weight: 500;
-        opacity: 0.8;
-    }
-
     .module-frame {
         position: relative;
         z-index: 2;
@@ -863,20 +717,19 @@
         }
     }
 
-    /* The mirror of the control's type tag: on the frame's top border, as far in from the right as
-       the tag is from the left, as tall as the tag. */
+    /* A round × sitting on the selected frame's top right corner */
     .frame-delete {
         position: absolute;
-        top: -7px;   /* The tag's -9px, from inside the selected frame's 2px border */
-        right: 8px;
-        width: 18px;
-        height: 16px;
+        top: -9px;
+        right: -9px;
+        width: 20px;
+        height: 20px;
         display: flex;
         align-items: center;
         justify-content: center;
         padding: 0;
         border: 1px solid #fafafa;
-        border-radius: 2px;
+        border-radius: 50%;
         background: #fafafa;
         color: #0d0d10;
         box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
@@ -894,40 +747,6 @@
             border-color: #e5484d;
             color: #fff;
         }
-    }
-
-    /* Where a finger landing on the module's middle can slide to */
-    .travel-frame {
-        position: absolute;
-        z-index: 1;
-        border: 1px dashed rgba(255, 255, 255, 0.55);
-        border-radius: calc(var(--key-radius) + var(--key-half-gap));
-        background: repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.05) 0 2px, transparent 2px 7px);
-        pointer-events: none;
-    }
-
-    .travel-tag {
-        position: absolute;
-
-        &.top { top: 4px; }
-        &.bottom { bottom: 4px; }
-        &.left { left: 4px; }
-        &.right { right: 4px; }
-
-        height: 16px;
-        display: inline-flex;
-        align-items: center;
-        padding: 0 5px;
-        border-radius: 2px;
-        background: rgba(12, 12, 14, 0.7);
-        -webkit-backdrop-filter: blur(4px);
-        backdrop-filter: blur(4px);
-        color: #fafafa;
-        font-family: var(--mono);
-        font-size: 0.56rem;
-        font-weight: 600;
-        letter-spacing: 0.06em;
-        white-space: nowrap;
     }
 
     .region-frame {

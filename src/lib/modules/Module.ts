@@ -11,13 +11,24 @@ export const MODULE_MAX_SIZE = 16;
 export type Rect = { x: number, y: number, w: number, h: number };
 
 // An area in key units, edges at whole numbers: x0 <= x < x1.
-export type KeyArea = { x0: number, y0: number, x1: number, y1: number };
+
+// The kind of action a button's chip shows as an icon.
+export type ChipIcon = "note" | "keyboard" | "gamepad" | "layer" | "empty";
+
+// A one key control's picture on its chip, at its defaults (0-1).
+export type ModuleGlyph =
+    | { kind: "fader", value: number, bipolar: boolean, horizontal: boolean }
+    | { kind: "knob", value: number, bipolar: boolean }
+    | { kind: "xy", x: number, y: number }; // y up
 
 export type ModuleCell = {
     color: string,   // "#rrggbb" as the device would light it with the control's defaults
     label?: string,  // Short text drawn on the key, e.g. a note name
-    // A frosted label naming what a button does: i18n keys or plain text.
-    chip?: { title: string, subtitle?: string, badge?: string },
+    // A frosted label naming what a button does: i18n keys or plain text. With an icon, the icon
+    // names the kind of action and the subtitle its value.
+    chip?: { title: string, subtitle?: string, badge?: string, icon?: ChipIcon },
+    // A one key control's picture, on a chip like a 5D key's cross.
+    glyph?: ModuleGlyph,
     // A 5D key's cross: which of tap, up, down, left, right have actions.
     cross?: boolean[],
     // Lit flat, the way the device lights the key, without the highlight a single LED gets: for
@@ -50,9 +61,6 @@ export interface ControlModule {
     // The MPE zones its MPE notes ask for (1 lower, 16 upper), before the map's zones have their say.
     mpeZones?(): number[];
     resized(): void;                 // Called after rect changes
-    // With a virtual travel: the keys a finger covers, as if it landed on the module's middle at the
-    // default value. Undefined without one.
-    travelArea?(): KeyArea | undefined;
     // A new control with nothing to copy: its colors from this hue (degrees), vivid.
     vivid?(hue: number): void;
 }
@@ -190,15 +198,6 @@ export function outputName(output: ModuleOutputData): string {
 export function outputSummary(output: ModuleOutputData): string {
     const name = outputName(output);
     return name ? `${name} · Ch ${output.channel}` : `Ch ${output.channel}`;
-}
-
-// Keys a relative travel of `length` keys covers along one axis, from the middle of [start, start + size)
-// at `value` (0..1, growing towards `end`); `towardsEnd` is +1 when the value grows with the coordinate.
-export function travelSpan(start: number, size: number, length: number, value: number, towardsEnd: 1 | -1): [number, number] {
-    const middle = start + size / 2;
-    const before = (towardsEnd > 0 ? value : 1 - value) * length;
-    const after = (towardsEnd > 0 ? 1 - value : value) * length;
-    return [middle - before, middle + after];
 }
 
 export const VIRTUAL_MAX = 16;

@@ -17,11 +17,13 @@
     const clamp = (v: number) => Math.max(0, Math.min(100, Math.round(v)));
     const short = (v: number) => v >= 10 ? Math.round(v) : Number(v.toFixed(v < 1 ? 2 : 1));
 
-    // Relative: a full sweep takes the travel over the sensitivity, in keys. On one key the travel is
-    // the area set; over more keys it is the pad's own size.
+    // Relative: a full sweep goes from one outer key's center to the other's, the travel less one key
+    // (as the device draws the point), over the sensitivity. On one key the travel is the area set;
+    // over more keys it is the pad's own size.
+    const sweep = (keys: number) => Math.max(1, keys - 1);
     $: relative = $hasTouch && (data.oneKey || data.virtual);
-    $: keysX = short((data.oneKey ? data.virtualWidth : data.size.w) * 100 / data.sensitivity);
-    $: keysY = short((data.oneKey ? data.virtualHeight : data.size.h) * 100 / data.sensitivity);
+    $: keysX = short(sweep(data.oneKey ? data.virtualWidth : data.size.w) * 100 / data.sensitivity);
+    $: keysY = short(sweep(data.oneKey ? data.virtualHeight : data.size.h) * 100 / data.sensitivity);
     $: speedHint = keysX === keysY
         ? $t("module.xypad.sensitivity_hint", { keys: keysX })
         : $t("module.xypad.sensitivity_axes_hint", { across: keysX, updown: keysY });
@@ -124,7 +126,7 @@
                 <span class="unit">{$t("module.keys_unit")}</span>
             </span>
         </div>
-        <div class="note-text">{$t("module.xypad.virtual_hint", { width: data.virtualWidth, height: data.virtualHeight })}</div>
+        <div class="note-text">{$t("module.xypad.virtual_hint", { width: sweep(data.virtualWidth), height: sweep(data.virtualHeight) })}</div>
     {/if}
     {#if relative}
         <SensitivityRow bind:value={data.sensitivity} />

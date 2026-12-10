@@ -1,6 +1,5 @@
 import type { ControlModule, ModuleCell, ModuleExportContext, ModuleOutputData, Rect } from "./Module";
-import type { KeyArea } from "./Module";
-import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, levelColor, outputSummary, segmentFill, travelSpan, vividColor } from "./Module";
+import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, levelColor, outputSummary, segmentFill, vividColor } from "./Module";
 import FaderModuleBody from "/src/components/modules/FaderModuleBody.svelte";
 import { SettingsAdjust } from "carbon-icons-svelte";
 
@@ -124,26 +123,19 @@ export class FaderModule implements ControlModule {
         return this.data.horizontal ? this.rect.w : this.rect.h;
     }
 
-    // Only a one key fader slides past its keys; a bigger one stays on its own.
-    travelArea(): KeyArea | undefined {
-        const { x, y, w, h } = this.rect;
-        if (!this.data.virtual || w !== 1 || h !== 1) return undefined;
-        const value = this.data.defaultValue / 100;
-        const length = clampVirtual(this.data.virtualLength);
-        if (this.data.horizontal) {
-            const [x0, x1] = travelSpan(x, w, length, value, 1);
-            return { x0, x1, y0: y, y1: y + h };
-        }
-        const [y0, y1] = travelSpan(y, h, length, value, -1);
-        return { x0: x, x1: x + w, y0, y1 };
-    }
 
     cell(localX: number, localY: number): ModuleCell {
         const length = this.data.horizontal ? this.rect.w : this.rect.h;
         const segment = this.data.horizontal ? localX : this.rect.h - 1 - localY;
         const fill = segmentFill(this.data.defaultValue / 100, segment, length, this.data.bipolar);
-        const label = this.rect.w === 1 && this.rect.h === 1 ? (this.data.horizontal ? "↔" : "↕") : undefined;
-        return { color: levelColor(this.data.color, 0.04 + 0.96 * fill * fill), label, flat: true };
+        if (this.rect.w === 1 && this.rect.h === 1) {
+            // One key: its color around a picture of the fader at its default.
+            return {
+                color: this.data.color,
+                glyph: { kind: "fader", value: this.data.defaultValue / 100, bipolar: this.data.bipolar, horizontal: this.data.horizontal },
+            };
+        }
+        return { color: levelColor(this.data.color, 0.04 + 0.96 * fill * fill), flat: true };
     }
 
     summary(): string {

@@ -1,5 +1,5 @@
 import type { ControlModule, ModuleCell, ModuleExportContext, ModuleOutputData, Rect } from "./Module";
-import { SENSITIVITY_DEFAULT, clampSensitivity, defaultOutput, exportOutput, hexToInt, importOutput, importSensitivity, intToHex, levelColor, outputSummary, vividColor } from "./Module";
+import { SENSITIVITY_DEFAULT, clampSensitivity, defaultOutput, exportOutput, hexToInt, importOutput, importSensitivity, intToHex, outputSummary, vividColor } from "./Module";
 import KnobModuleBody from "/src/components/modules/KnobModuleBody.svelte";
 import { Meter } from "carbon-icons-svelte";
 
@@ -89,11 +89,9 @@ export class KnobModule implements ControlModule {
         this.rect.h = 1;
     }
 
-    // Brighter as it turns up, like the firmware; a bipolar knob is darkest in the middle.
+    // Its color around a picture of the knob at its default.
     cell(localX: number, localY: number): ModuleCell {
-        const value = this.data.defaultValue / 100;
-        const level = this.data.bipolar ? Math.abs(value - 0.5) * 2 : value;
-        return { color: levelColor(this.data.color, 0.06 + 0.94 * level * level), label: "◎" };
+        return { color: this.data.color, glyph: { kind: "knob", value: this.data.defaultValue / 100, bipolar: this.data.bipolar } };
     }
 
     summary(): string {

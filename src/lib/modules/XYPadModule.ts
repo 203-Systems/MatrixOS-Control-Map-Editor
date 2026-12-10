@@ -1,5 +1,5 @@
-import type { ControlModule, KeyArea, ModuleCell, ModuleExportContext, ModuleOutputData, Rect } from "./Module";
-import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, levelColor, mixColor, outputName, travelSpan, vividColor } from "./Module";
+import type { ControlModule, ModuleCell, ModuleExportContext, ModuleOutputData, Rect } from "./Module";
+import { SENSITIVITY_DEFAULT, clampSensitivity, importSensitivity, clampVirtual, defaultOutput, exportOutput, hexToInt, importOutput, intToHex, levelColor, mixColor, outputName, vividColor } from "./Module";
 import XYPadModuleBody from "/src/components/modules/XYPadModuleBody.svelte";
 import { CenterSquare } from "carbon-icons-svelte";
 
@@ -133,20 +133,11 @@ export class XYPadModule implements ControlModule {
         this.data.size = { w: this.rect.w, h: this.rect.h };
     }
 
-    // Only a one key pad slides past its keys; a bigger one stays on its own.
-    travelArea(): KeyArea | undefined {
-        const { x, y, w, h } = this.rect;
-        if (!this.data.virtual || w !== 1 || h !== 1) return undefined;
-        const [x0, x1] = travelSpan(x, w, clampVirtual(this.data.virtualWidth), this.data.defaultX / 100, 1);
-        const [y0, y1] = travelSpan(y, h, clampVirtual(this.data.virtualHeight), this.data.defaultY / 100, -1);
-        return { x0, y0, x1, y1 };
-    }
-
     // The pad at rest, as the firmware draws it: lit in its color, the crosshair through the default
     // point brighter, the point white hot. A one key pad at rest is just its color.
     cell(localX: number, localY: number): ModuleCell {
         const { w, h } = this.rect;
-        if (w === 1 && h === 1) return { color: this.data.color, label: "XY", flat: true };
+        if (w === 1 && h === 1) return { color: this.data.color, glyph: { kind: "xy", x: this.data.defaultX / 100, y: this.data.defaultY / 100 } };
         const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
         const dx = localX - this.data.defaultX / 100 * (w - 1);
         const dy = localY - (1 - this.data.defaultY / 100) * (h - 1);

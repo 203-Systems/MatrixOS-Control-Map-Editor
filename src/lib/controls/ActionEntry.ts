@@ -1,7 +1,7 @@
 import { actions } from "/src/components/actionbodies/ActionRegistry";
 import { AnalogSource, MidiType, noteIsMpe } from "/src/components/actionbodies/Midi/MidiActionData";
 import { LayerActionMode } from "/src/components/actionbodies/Layer/LayerActionData";
-import type { ModuleExportContext, ModuleImportContext } from "$lib/modules/Module";
+import type { ChipIcon, ModuleExportContext, ModuleImportContext } from "$lib/modules/Module";
 import { hexToInt, intToHex } from "$lib/modules/Module";
 
 // An action in a button or a 5D key, with its own light and timing. In the map:
@@ -158,7 +158,18 @@ export function importList(data: any, ctx: ModuleImportContext): ActionEntry[] {
     return data.map((item) => importEntry(item, ctx)).filter((entry): entry is ActionEntry => entry !== undefined);
 }
 
-type ChipParts = { title: string, subtitle?: string, badges: string[] };
+type ChipParts = { title: string, subtitle?: string, badges: string[], icon?: ChipIcon };
+
+// The icon for a kind of action; none for the ones their name says best ("CC 20", "PC 5").
+function chipIcon(action: any): ChipIcon | undefined {
+    switch (identifierOf(action)) {
+        case "midi": return Number(action.data?.type) === MidiType.Note ? "note" : undefined;
+        case "keyboard": return "keyboard";
+        case "gamepad": return "gamepad";
+        case "layer": return "layer";
+        default: return undefined;
+    }
+}
 
 function chipOf(list: ActionEntry[]): ChipParts | undefined {
     const first = list[0];
@@ -168,14 +179,15 @@ function chipOf(list: ActionEntry[]): ChipParts | undefined {
         // A multi shows ⟳ or ⤨ with its option count, and what its first option does.
         const own: string = first.action.badge();
         const inner = chipOf(first.action.data.options?.[0] ?? []);
-        if (inner === undefined) return { title: "module.button.empty_chip", badges: [own, ...more] };
-        return { title: inner.title, subtitle: inner.subtitle, badges: [own, ...inner.badges, ...more] };
+        if (inner === undefined) return { title: "module.button.empty_chip", badges: [own, ...more], icon: "empty" };
+        return { title: inner.title, subtitle: inner.subtitle, badges: [own, ...inner.badges, ...more], icon: inner.icon };
     }
     const subtitle = first.action.info("Subtitle");
     return {
         title: first.action.info("Title") ?? "???",
         subtitle: subtitle === null || subtitle === undefined ? undefined : String(subtitle),
         badges: more,
+        icon: chipIcon(first.action),
     };
 }
 
@@ -183,8 +195,8 @@ function chipOf(list: ActionEntry[]): ChipParts | undefined {
 export function listChip(list: ActionEntry[], badge?: string): { title: string, subtitle?: string, badge?: string } | undefined {
     const parts = chipOf(list);
     const badges = [badge, ...(parts?.badges ?? [])].filter(Boolean);
-    if (parts === undefined) return badges.length > 0 ? { title: "module.button.empty_chip", badge: badges.join(" ") } : undefined;
-    return { title: parts.title, subtitle: parts.subtitle, badge: badges.join(" ") || undefined };
+    if (parts === undefined) return badges.length > 0 ? { title: "module.button.empty_chip", badge: badges.join(" "), icon: "empty" } : undefined;
+    return { title: parts.title, subtitle: parts.subtitle, badge: badges.join(" ") || undefined, icon: parts.icon };
 }
 
 // Context key: a store with the color of the control whose actions are edited (null when it has none),
