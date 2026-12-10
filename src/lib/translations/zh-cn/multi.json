@@ -1,0 +1,13 @@
+{
+    "title": "多选一",
+    "description": "每次按下轮流或随机执行其中一个选项",
+    "mode.cycle": "轮流",
+    "mode.random": "随机",
+    "mode_hint.cycle": "每次按下执行下一个选项；松开时结束这个选项。",
+    "mode_hint.random": "每次按下随机执行一个选项；松开时结束这个选项。",
+    "reset_on_layer_change": "切换层后从头开始",
+    "no_repeat": "不连续重复同一个",
+    "option": "选项 {{number}}",
+    "add_option": "添加选项",
+    "remove_option": "删除选项"
+}

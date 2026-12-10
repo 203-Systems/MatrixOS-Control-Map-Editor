@@ -2,25 +2,30 @@
     import Mystrix from "../components/Devices/Mystrix.svelte";
     import Sidebar from "../components/Sidebar.svelte";
     import Popup from "../components/common/Popup.svelte";
+    import MpeZonesPopup from "../components/MpeZonesPopup.svelte";
     import DropDown from "../components/common/DropDown.svelte";
 
     import LayerSelector from "../components/LayerSelector.svelte";
     import { Editor, EditorState} from "$lib/editor/Editor";
-    import type { ActionType } from "$lib/types/ActionType";
     import type { KeyID } from "$lib/types/KeyID";
+    import type { ControlModule, Rect } from "$lib/modules/Module";
 
-    import { Usb, DocumentImport, DocumentExport, Upload, Download, Settings} from "carbon-icons-svelte";
+    import { DocumentImport, DocumentExport, Upload, Download, Settings, Locked, SplitScreen } from "carbon-icons-svelte";
     import { onMount } from "svelte";
-    import { resize } from 'svelte-resize-observer-action'
 
     import {t, locale, locales} from "$lib/translations";
 
     import {browser} from "$app/environment";
-    import type {KeyboardHandler} from "$lib/utils/keyboardHandler";
-    import {copyActionsToClipboard, pasteActionsFromClipboard} from "$lib/utils/clipboard";
+    import {copyControlToClipboard, pasteControlFromClipboard} from "$lib/utils/clipboard";
+    import { DEVICE_MODELS, deviceModel, deviceModelLocked, hasTouch } from "$lib/editor/DeviceModel";
+    import { mpeZones, mpeZonesInUse } from "$lib/editor/MpeZones";
+    import { geometryEdit, cancelGeometryEdit, commitGeometryEdit, nudgeGeometryDraft } from "$lib/editor/GeometryEdit";
 
     let updateCount: number = 0; //Cause all components to update
-    let selectedKey:KeyID = undefined;
+    let renderTick: number = 0;  // Redraws the keys after an edit in the inspector
+    let selectedKey: KeyID = undefined;
+    let selectedRegion: Rect | undefined = undefined;
+    let selectedModule: ControlModule | undefined = undefined;
     let editorBackend = new Editor(update)
 
     let editorState:EditorState = EditorState.DISCONNECTED;
@@ -29,13 +34,12 @@
     let editorStateViewerShowError:boolean = false;
     let deviceTransferProgress:number = 0;
     let errorMessage:string = "Unknown Error";
-
-    const mobileViewWidthThreshold = 1000;
-    const mobileViewAspectThreshold = 4/5;
-    let handleKeyDown: KeyboardHandler;
-    let mobileView = false;
+    let connected = false;
+    let layer = 0;
+    let layerCount = 1;
 
     let showSetting:boolean = false;
+    let showMpeZones = false;
 
     let settings = {
         language: "en"
@@ -44,7 +48,6 @@
     let settings_loaded = false;
 
     $: if (browser && settings_loaded) {
-        console.log("Saving setting");
         localStorage.setItem("settings", JSON.stringify(settings));
     }
 
@@ -56,6 +59,9 @@
         editorStateViewerShowError = editorBackend.editorStateViewerShowError;
         deviceTransferProgress = editorBackend.deviceTransferProgress;
         errorMessage = editorBackend.errorMessage;
+        connected = editorBackend.isConnected();
+        layer = editorBackend.getSelectedLayer();
+        layerCount = editorBackend.getLayerCount();
     }
 
     $: editorBackend.editorStateViewer = editorStateViewer;
@@ -66,56 +72,86 @@
         update();
     }
 
-    function addAction(actionType: ActionType, actionIdentifier: string): void {
-        editorBackend.addAction(selectedKey, actionType, actionIdentifier);
+    // A module selected on another layer, or deleted, is no longer selected.
+    $: if (selectedModule && (updateCount, !editorBackend.getModules().includes(selectedModule))) {
+        selectedModule = undefined;
     }
 
-    function removeAction(actionType:ActionType, actionIndex: number): void {
-        editorBackend.removeAction(selectedKey, actionType, actionIndex)
+    // The MPE zones the map plays in, after any change to the map, the inspector or the zones.
+    $: {
+        updateCount;
+        renderTick;
+        mpeZonesInUse.set(editorBackend.mpeZonesInUse($mpeZones));
     }
 
-    handleKeyDown = (event: KeyboardEvent) => {
+    // Moving or resizing ends when the control is no longer the selected one (another selection, another layer).
+    $: if ($geometryEdit && $geometryEdit.module !== selectedModule) cancelGeometryEdit();
+
+    function clearSelection() {
+        selectedKey = undefined;
+        selectedRegion = undefined;
+        selectedModule = undefined;
+    }
+
+    function typingInField(event: KeyboardEvent): boolean {
+        const target = event.target as HTMLElement | null;
+        return !!target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+        if (typingInField(event)) return;
+
+        // While a control is moved or resized: Enter keeps it, Esc puts it back, arrows move it.
+        if ($geometryEdit) {
+            const arrows: { [key: string]: [number, number] } = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+            if (event.key === "Enter") commitGeometryEdit(editorBackend);
+            else if (event.key === "Escape") cancelGeometryEdit();
+            else if (arrows[event.key]) nudgeGeometryDraft(editorBackend, ...arrows[event.key]);
+            else return;
+            event.preventDefault();
+            return;
+        }
+
+        if (event.key === "Escape") {
+            clearSelection();
+            return;
+        }
+
         const isMacOS = navigator.platform.toUpperCase().includes('MAC');
+        const modifier = isMacOS ? event.metaKey : event.ctrlKey;
+        if (!modifier) return;
 
-        const isCopy = (isMacOS && event.metaKey && event.key === 'c') || (!isMacOS && event.ctrlKey && event.key === 'c');
-        const isPaste = (isMacOS && event.metaKey && event.key === 'v') || (!isMacOS && event.ctrlKey && event.key === 'v');
-
-        if (isCopy) {
-            copyActionsToClipboard(editorBackend.getActions(selectedKey))
-
+        // Copy the selected control; paste it onto an empty key, or over the selected control.
+        if (event.key === 'c' && selectedModule) {
+            copyControlToClipboard(editorBackend.copyModule(selectedModule));
             event.preventDefault();
-        } else if (isPaste) {
-            const copiedActions = pasteActionsFromClipboard()
-
-            if (copiedActions) {
-                editorBackend.setActions(selectedKey, copiedActions)
+        } else if (event.key === 'v' && (selectedModule || Array.isArray(selectedKey))) {
+            const copied = pasteControlFromClipboard();
+            if (copied) {
+                const key = selectedKey as [number, number];
+                const at: [number, number] = selectedModule ? [selectedModule.rect.x, selectedModule.rect.y] : [key[0], key[1]];
+                const pasted = editorBackend.pasteModule(copied, at, selectedModule);
+                if (pasted) {
+                    selectedKey = undefined;
+                    selectedRegion = undefined;
+                    selectedModule = pasted;
+                }
             }
-
             event.preventDefault();
-        }
-    };
-
-    onMount(() => {
-        update();
-    })
-
-    function onResize(entry: ResizeObserverEntry) {
-        let width = entry.contentRect.width
-        let height = entry.contentRect.height
-        let newMobileView = width/height <= mobileViewAspectThreshold || width < mobileViewWidthThreshold;
-
-        if(newMobileView != mobileView)
-        {
-            mobileView = newMobileView;
         }
     }
 
-    let editorStatePopupTitle = undefined;
+    let editorStatePopupTitle: string | undefined = undefined;
 
-    const editorStatePopupDesc = {
+    function run(title: string, task: () => void) {
+        editorStatePopupTitle = title;
+        task();
+    }
+
+    $: editorStatePopupDesc = {
         [EditorState.DISCONNECTED]: $t('editor_state.disconnected'),
         [EditorState.CONNECTED]: $t('editor_state.connected'),
-        
+
         [EditorState.USER_SELECTING_DEVICE]: $t('editor_state.user_selecting_device'),
         [EditorState.CHECKING_IN_APP]: $t('editor_state.checking_in_app'),
         [EditorState.FETCHING_DEVICE_DESCRIPTOR]: $t('editor_state.fetching_device_descriptor'),
@@ -132,7 +168,7 @@
 
         [EditorState.GENERATING_UAD]: $t('editor_state.generating_uad'),
         [EditorState.PARSING_UAD]: $t('editor_state.parsing_uad'),
-        
+
         [EditorState.BROWSER_NOT_SUPPORTED]: $t('editor_state.browser_not_supported'),
         [EditorState.NO_DEVICE_SELECTED]: $t('editor_state.no_device_selected'),
         [EditorState.DEVICE_NOT_IN_APP]: $t('editor_state.device_not_in_app'),
@@ -149,10 +185,27 @@
         [EditorState.PARSING_UAD_ERROR]: $t('editor_state.parsing_uad_error'),
     };
 
+    // Status dot in the top bar, like the toolkit's.
+    function statusOf(state: EditorState, isConnected: boolean): "live" | "loading" | "error" | "offline" {
+        if (state >= EditorState.BROWSER_NOT_SUPPORTED) return "error";
+        if ((state >= EditorState.USER_SELECTING_DEVICE && state <= EditorState.DEVICE_LOADING_UAD) ||
+            state === EditorState.GENERATING_UAD || state === EditorState.PARSING_UAD) return "loading";
+        return isConnected ? "live" : "offline";
+    }
+
+    $: status = statusOf(editorState, connected);
+    $: statusText = {
+        live: $t('editor.status_connected'),
+        loading: $t('editor.status_busy'),
+        error: $t('editor.status_error'),
+        offline: $t('editor.status_offline'),
+    }[status];
+
+    $: showProgress = editorState == EditorState.UPLOADING_TO_DEVICE || editorState == EditorState.IMPORTING_FROM_DEVICE;
+
     onMount(async () => {
         if (browser && localStorage.getItem("settings") != null) {
             settings = JSON.parse(localStorage.getItem("settings"));
-            console.log(settings);
         }
 
         document.addEventListener('contextmenu', function(e) {
@@ -160,511 +213,466 @@
         }, false);
 
         settings_loaded = true;
+        update();
+
+        // Connect a Mystrix this browser already allowed, now and whenever it is plugged in.
+        editorBackend.watchDevices();
     })
 </script>
 
 <svelte:head>
-    <title>Matrix OS Controi Map Editor</title>
+    <title>Matrix OS Control Map Editor</title>
 </svelte:head>
 
 <svelte:window on:keydown={handleKeyDown}></svelte:window>
 
-<main use:resize={onResize} class={mobileView ? "mobile" : ""}>
-    <div class="editor-container">
-        <div class="header">
-            <div class="logo">
-                <img src="Matrix OS.svg" class="logo">
-            </div>
-
-            <div class="title" title= {__BUILD_STRING__}>
-                <span>CONTROL MAP EDITOR</span>
-            </div>
-
-            <div class="controls">
-                <!-- <div class="control" title={$t('editor.connect_device')} on:click={() => { this.editorStatePopupTitle = $t('editor.connect_device'); editorBackend.connectToDevice(); }}>
-                    <Usb size={24} />
-                    <span class="control-text">{$t('editor.connect_device')}</span>
-                </div> -->
-                <div class="control" title={$t('editor.import_from_file')} on:click={() => { editorStatePopupTitle = $t('editor.import_from_file'); editorBackend.importUADA(); }}>
-                    <DocumentImport size={24} />
-                    <span class="control-text">{$t('editor.import_from_file')}</span>
-                </div>
-                <div class="control" title={$t('editor.export_to_file')} on:click={() => { editorStatePopupTitle = $t('editor.export_to_file'); editorBackend.exportUADA(); }}>
-                    <DocumentExport size={24} />
-                    <span class="control-text">{$t('editor.export_to_file')}</span>
-                </div>
-                <div class="control" title={$t('editor.import_from_device')} on:click={() => { editorStatePopupTitle = $t('editor.import_from_device'); editorBackend.importFromDevice(); }}>
-                    <Download size={24} />
-                    <span class="control-text">{$t('editor.import_from_device')}</span>
-                </div>
-                <div class="control" title={$t('editor.upload_to_device')} on:click={() => { editorStatePopupTitle = $t('editor.upload_to_device'); editorBackend.uploadToDevice(); }}>
-                    <Upload size={24} />
-                    <span class="control-text">{$t('editor.upload_to_device')}</span>
-                </div>
-                <div class="control" title={$t('editor.settings')} on:click={() => showSetting = true}>
-                    <Settings size={24} />
-                    <span class="control-text">{$t('editor.settings')}</span>
-                </div>                
-            </div>
+<main>
+    <header class="top-bar">
+        <div class="brand" title={__BUILD_STRING__}>
+            <img src="203dark.svg" alt="203 Systems" class="brand-logo" />
+            <span class="brand-title">Matrix OS <span class="brand-subtitle">{$t('editor.subtitle')}</span></span>
+            <span class="divider"></span>
+            <span class="status status-{status}">
+                <span class="status-dot"></span>
+                {statusText}
+            </span>
         </div>
 
-        <div class="device-container">
-            <div class="device">
-                <Mystrix
-                        bind:updateCount={updateCount}
-                        bind:selectedKey={selectedKey}
-                        bind:editorBackend={editorBackend}
-                />
+        <nav class="actions">
+            {#if $hasTouch}
+                <!-- The map's MPE zones: only a touch surface plays MPE -->
+                <button class="btn" title={$t('editor.mpe_zones')} on:click={() => showMpeZones = true}>
+                    <SplitScreen size={16} />
+                    <span class="label">{$t('editor.mpe_zones')}</span>
+                </button>
+                <span class="divider"></span>
+            {/if}
+            <button class="btn" title={$t('editor.import_from_file')} on:click={() => run($t('editor.import_from_file'), () => editorBackend.importUADA())}>
+                <DocumentImport size={16} />
+                <span class="label">{$t('editor.import_from_file')}</span>
+            </button>
+            <button class="btn" title={$t('editor.export_to_file')} on:click={() => run($t('editor.export_to_file'), () => editorBackend.exportUADA())}>
+                <DocumentExport size={16} />
+                <span class="label">{$t('editor.export_to_file')}</span>
+            </button>
+            <span class="divider"></span>
+            <button class="btn" title={$t('editor.import_from_device')} on:click={() => run($t('editor.import_from_device'), () => editorBackend.importFromDevice())}>
+                <Download size={16} />
+                <span class="label">{$t('editor.import_from_device')}</span>
+            </button>
+            <button class="btn btn-primary" title={$t('editor.upload_to_device')} on:click={() => run($t('editor.upload_to_device'), () => editorBackend.uploadToDevice())}>
+                <Upload size={16} />
+                <span class="label">{$t('editor.upload_to_device')}</span>
+            </button>
+            <button class="btn btn-icon btn-ghost" title={$t('editor.settings')} on:click={() => showSetting = true}>
+                <Settings size={16} />
+            </button>
+        </nav>
+    </header>
+
+    <div class="body">
+        <section class="workspace" on:pointerdown|self={clearSelection}>
+            <div class="canvas-area" on:pointerdown|self={() => $geometryEdit ? cancelGeometryEdit() : clearSelection()}>
+                <div class="stage">
+                    <Mystrix
+                        bind:updateCount
+                        bind:renderTick
+                        bind:selectedKey
+                        bind:selectedRegion
+                        bind:selectedModule
+                        bind:editorBackend
+                    />
+                </div>
             </div>
-        </div>
-        <div class="layer-selector">
-            <LayerSelector
-                bind:updateCount={updateCount}
-                bind:editorBackend={editorBackend}
+
+            <div class="layer-bar">
+                <div class="layer-bar-inner">
+                    <LayerSelector
+                        bind:updateCount
+                        bind:editorBackend
+                    />
+                </div>
+            </div>
+        </section>
+
+        <aside class="inspector-panel">
+            <Sidebar
+                bind:updateCount
+                bind:selectedKey
+                bind:selectedRegion
+                bind:selectedModule
+                bind:editorBackend
+                on:edited={() => renderTick++}
             />
-        </div>
-    </div>
-
-    <div class="sidebar-container">
-        <Sidebar
-                bind:updateCount={updateCount}
-                bind:selectedKey={selectedKey}
-                bind:editorBackend={editorBackend}
-                bind:mobileView={mobileView}
-                on:addAction={e => addAction(e.detail.type, e.detail.actionIdentifier)}
-                on:removeAction={e => removeAction(e.detail.type, e.detail.index)}
-        />
+        </aside>
     </div>
 
     <Popup title={editorStatePopupTitle} bind:show={editorStateViewer} bind:closeable={editorStateViewerCloseable}>
         <div class="editor-state-popup">
-            <span class="popup-status">{editorStatePopupDesc[editorState]}</span>
-            {#if editorState == EditorState.UPLOADING_TO_DEVICE || editorState == EditorState.IMPORTING_FROM_DEVICE}
+            <div class="popup-status-row">
+                <span class="status-dot status-{status}"></span>
+                <span class="popup-status">{editorStatePopupDesc[editorState] ?? ""}</span>
+            </div>
+            {#if showProgress}
                 <div class="progress-wrap">
-                    <progress max="100" value={deviceTransferProgress * 100}></progress>
+                    <div class="progress-track">
+                        <div class="progress-fill" style="width: {Math.round(deviceTransferProgress * 100)}%"></div>
+                    </div>
                     <span class="progress-label">{Math.round(deviceTransferProgress * 100)}%</span>
                 </div>
             {/if}
-            <!-- {#if editorStateViewerCloseable}
-                <button on:click={() => editorStateViewer = false}>{$t('editor.close')}</button>
-            {/if} -->
             {#if editorStateViewerShowError}
                 <div class="popup-error">
                     <span class="popup-error-message">{errorMessage}</span>
                 </div>
             {/if}
-            <button class="popup-close" on:click={() => {editorStateViewerCloseable && (editorStateViewer = false)}} style = "opacity: {editorStateViewerCloseable ?  '1'  : '0'}">{$t('editor.close')}</button>
+            <div class="popup-buttons">
+                <button class="btn" on:click={() => {editorStateViewerCloseable && (editorStateViewer = false)}} style="visibility: {editorStateViewerCloseable ? 'visible' : 'hidden'}">{$t('editor.close')}</button>
+            </div>
         </div>
     </Popup>
 
+    <MpeZonesPopup bind:show={showMpeZones} />
+
     <Popup title={$t("editor.settings")} bind:show={showSetting}>
         <div class="settings-popup">
-            <div class="setting">
-                <div class="setting-name">
-                    <span>{$t("setting.language") + ":"}</span>
-                </div>
-                <div class="setting-option">
-                    <DropDown
-                        options={new Map($locales.map(key => [key, `lang.${key}`]))}
-                        bind:value={settings.language}
-                        on:changed={(e) => {
-                            $locale = e.detail.option;
-                            settings.language = e.detail.option;
-                        }}
-                    />
-                </div>
+            <div class="setting-row">
+                <span>{$t("editor.device_model")}</span>
+                {#if $deviceModelLocked}
+                    <span class="model-locked" title={$t('editor.device_model_locked')}>
+                        <Locked size={16} />{$deviceModel}
+                    </span>
+                {:else}
+                    <div class="segmented model-picker" role="radiogroup" aria-label={$t('editor.device_model')}>
+                        {#each DEVICE_MODELS as model}
+                            <button class:active={$deviceModel === model} role="radio" aria-checked={$deviceModel === model}
+                                    on:click={() => deviceModel.set(model)}>{model}</button>
+                        {/each}
+                    </div>
+                {/if}
             </div>
-            <button on:click={() => showSetting = false}>{$t('editor.close')}</button>
+            <span class="setting-note">{$t($deviceModelLocked ? 'editor.device_model_locked' : 'editor.device_model_hint')}</span>
+            <div class="setting-row">
+                <span>{$t("setting.language")}</span>
+                <DropDown
+                    options={new Map($locales.map(key => [key, `lang.${key}`]))}
+                    bind:value={settings.language}
+                    on:changed={(e) => {
+                        $locale = e.detail.option;
+                        settings.language = e.detail.option;
+                    }}
+                />
+            </div>
+            <span class="build-string">{__BUILD_STRING__}</span>
+            <div class="popup-buttons">
+                <button class="btn" on:click={() => showSetting = false}>{$t('editor.close')}</button>
+            </div>
         </div>
     </Popup>
 </main>
 
 <style lang="scss">
     main {
-        display: flex;
-
-        width: 100vw;
-        height: 100%;
-
-        background-color: #eff0f3;
+        height: 100vh;
+        display: grid;
+        grid-template-rows: 44px 1fr;
+        background: var(--bg-0);
     }
 
-    .mobile {
+    /* ---- Top bar, like the toolkit's ---- */
+
+    .top-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 0 10px 0 16px;
+        background: var(--bg-0);
+        border-bottom: 1px solid var(--border);
+        min-width: 0;
+    }
+
+    .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-width: 0;
+        white-space: nowrap;
+    }
+
+    .brand-logo {
+        height: 15px;
+    }
+
+    .brand-title {
+        font-weight: 600;
+        font-size: 0.86rem;
+        color: var(--text-strong);
+        letter-spacing: 0.01em;
+    }
+
+    .brand-subtitle {
+        margin-left: 4px;
+        font-weight: 600;
+    }
+
+    .divider {
+        width: 1px;
+        height: 14px;
+        background: var(--border-strong);
+        flex-shrink: 0;
+    }
+
+    .actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 0.72rem;
+        color: var(--muted);
+    }
+
+    .status-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: rgba(212, 212, 216, 0.4);
+        flex-shrink: 0;
+    }
+
+    .status-live .status-dot, .status-dot.status-live {
+        background: var(--ok);
+    }
+
+    .status-loading .status-dot, .status-dot.status-loading {
+        background: var(--warn);
+        animation: pulse 1.1s ease-in-out infinite;
+    }
+
+    .status-error .status-dot, .status-dot.status-error {
+        background: var(--danger);
+    }
+
+    @keyframes pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.35; }
+    }
+
+    /* ---- Body ---- */
+
+    .body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 380px;
+        min-height: 0;
+    }
+
+    /* The device in the middle, the layers in a bar along the bottom */
+    .workspace {
+        min-height: 0;
+        display: flex;
         flex-direction: column;
-        gap: 0;
+        background: var(--bg-1);
+    }
+
+    .canvas-area {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 28px 24px;
+    }
+
+    .stage {
+        width: min(560px, 100%, calc(100vh - 190px));
+        min-width: 280px;
+        flex-shrink: 0;
+    }
+
+    .layer-bar {
+        flex-shrink: 0;
+        display: flex;
+        justify-content: center;
+        padding: 8px 16px;
+        border-top: 1px solid var(--border);
+        background: var(--panel);
+    }
+
+    .layer-bar-inner {
+        width: min(560px, 100%);
+    }
+
+    .model-picker {
+        width: 250px;
+
+        button {
+            font-size: 0.74rem;
+            white-space: nowrap;
+        }
+    }
+
+    .setting-note {
+        margin-top: -8px;
+        font-size: 0.72rem;
+        line-height: 1.5;
+        color: var(--muted);
+    }
+
+    .model-locked {
+        height: 28px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--text-strong);
+        font-family: var(--mono);
+        font-size: 0.78rem;
+
+        :global(svg) {
+            width: 12px;
+            height: 12px;
+        }
+    }
+
+    .inspector-panel {
+        min-height: 0;
+        background: var(--panel);
+        border-left: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+    }
+
+    @media (max-width: 1280px) {
+        .actions .label {
+            display: none;
+        }
+
+        .actions .btn {
+            width: 28px;
+            padding: 0;
+        }
+    }
+
+    @media (max-width: 860px) {
+        :global(body) {
+            overflow: auto;
+        }
+
+        main {
+            height: auto;
+            min-height: 100vh;
+        }
+
+        .brand-subtitle {
+            display: none;
+        }
+
+        .body {
+            grid-template-columns: 1fr;
+        }
+
+        .inspector-panel {
+            border-left: none;
+            border-top: 1px solid var(--border);
+        }
+
+        .stage {
+            width: min(560px, 100%);
+        }
+    }
+
+    /* ---- Popups ---- */
+
+    .editor-state-popup {
+        width: 460px;
+        max-width: 80vw;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        margin-top: 12px;
+    }
+
+    .popup-status-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .popup-status {
+        font-size: 0.95rem;
+        line-height: 1.45;
+        color: var(--text);
+    }
+
+    .progress-wrap {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .progress-track {
+        flex: 1;
+        height: 4px;
+        border-radius: 0;
+        background: rgba(255, 255, 255, 0.07);
         overflow: hidden;
     }
 
-    
-
-    .editor-container {
-        display: grid;
-        grid-template-rows: 75px 1fr;
-        flex-grow: 1;
-
-        .header {
-            display: grid;
-            grid-template-columns: 1fr max-content 1fr; /* Three columns: logo, title, controls */
-            grid-template-rows: 100px; /* Fixed height */
-            align-items: center; /* Center items vertically */
-        }
-
-        .logo img {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100px;
-            padding: 34px;
-            box-sizing: border-box;
-        }
-
-        .title {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            font-family: Inter, sans-serif;
-            font-weight: 400;
-            letter-spacing: 0.2rem;
-            font-size: 2.2rem;
-            padding-top: 3px;
-        }
-
-        .controls {
-            display: flex;
-            justify-content: end;
-            align-items: center;
-            padding-right: 18px;
-            gap: 12px;
-            justify-self: end;
-        }
-
-        .controls .control {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            height: 50px;
-            min-width: 50px;
-            padding: 0 12px;
-            border-radius: 25px;
-            background-color: black;
-            color: white;
-            cursor: pointer;
-            transition: background-color 0.2s ease, max-width 0.3s ease;
-            filter: drop-shadow(0px 0px 3px rgba(0, 0, 0, 0.25));
-            box-sizing: border-box;
-        }
-
-        .controls .control:hover {
-            background-color: #404040;
-        }
-
-        .controls .control:active {
-            background-color: #404040;
-            scale: 0.95;
-        }
-
-        .controls .control svg {
-            width: 24px;
-            height: 24px;
-        }
-
-        .controls .control span.control-text {
-            font-family: Inter, sans-serif;
-            font-size: 1rem;
-            white-space: nowrap;
-            opacity: 1;
-            max-width: 0;
-            overflow: hidden;
-            direction: rtl;
-            text-align: left;
-            text-overflow: ellipsis;
-            transition: max-width 0.3s ease, padding-left 0.3s ease;
-            padding-left: 0px;
-        }
-
-        .controls .control:hover span.control-text {
-            padding-left: 8px;
-            max-width: 200px;
-        }
-
-        @media (max-width: 1500px) {
-            .header {
-                grid-template-columns: 1fr 1fr; /* Two columns: logo and controls */
-            }
-
-            .title {
-                display: none; /* Hide title for smaller screens */
-            }
-        }
-
-        @media (max-width: 1200px) {
-            .header {
-                min-height: 100px; /* Or any value that fits */
-                padding-top: 60px;
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                align-items: center;
-                gap:16px;
-            }
-
-            .logo img {
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                height: 28px;
-                padding: 0px;
-            }
-
-            .title {
-                display: flex;
-                justify-content: center;
-                align-items: center;
-                font-family: Inter, sans-serif;
-                font-weight: 400;
-                letter-spacing: 0.2rem;
-                padding-top: 3px;
-                font-size: 1.8rem;
-                text-align: center; /* Ensure the text is centered within the container */
-                white-space: nowrap; /* Prevent text wrapping (optional) */
-            }
-        }
-
-
-        .device-container {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-
-            gap: 4rem;
-
-            .device {
-                width: 100%;
-                max-width: min(600px, 90vw);
-
-                box-sizing: border-box;
-            }
-
-            flex-direction: column;
-
-        }
-
-        .layer-selector {
-            padding-bottom: 30px;
-        }
+    .progress-fill {
+        height: 100%;
+        background: var(--text-strong);
+        transition: width 0.2s ease;
     }
 
-    .mobile .editor-container {
-        display: flex;
-        flex-direction: column;
-        gap: 100px;
+    .progress-label {
+        font-family: var(--mono);
+        font-size: 0.78rem;
+        color: var(--muted);
+        min-width: 3em;
+        text-align: right;
     }
-
-    .sidebar-container {
-        width: 335px;
-        height: 100vh;
-    }
-
-    .mobile .sidebar-container {
-        height: auto;
-        width: 100vw;
-    }
-    
-
 
     .popup-error {
-        border: 1px solid red;
+        padding: 12px 14px;
+        border-radius: var(--radius);
+        border: 1px solid rgba(255, 107, 107, 0.35);
+        background: var(--danger-soft);
+    }
+
+    .popup-error-message {
+        font-size: 0.84rem;
+        line-height: 1.5;
+        color: #ffc9c9;
+        overflow-wrap: break-word;
+        white-space: pre-wrap;
+    }
+
+    .popup-buttons {
+        display: flex;
+        justify-content: flex-end;
     }
 
     .settings-popup {
-        width: 500px;
-
+        width: 420px;
         max-width: 80vw;
-
-
         display: flex;
         flex-direction: column;
-        justify-content: flex-start; /* Align items at the top initially */
-        align-items: center;
+        gap: 14px;
+        margin-top: 12px;
 
-        margin-top: 50px;
-        gap: 50px;
-        
-        .setting {
-            height: 35px;
-            width: 100%;
-            display: flex;
-            align-items: center;
-            justify-content: space-between; /* Spread items to each end */
-
-            .setting-name {
-                display: flex;
-                align-items: center;
-                color: black;
-                font-family: "Roboto Mono", sans-serif;
-                font-weight: 400;
-            }
-
-            .setting-option {
-                display: flex;
-                flex-direction: row-reverse;
-            }
-        }
-
-        // .mobile .setting {
-        //             flex-direction: column;
-        //             height: auto;
-        //             gap: 10px;
-
-        //             .setting-name {
-        //                 width: 100%;
-        //             }
-
-        //             .setting-option {
-        //                 width: 100%;
-        //                 flex-direction: row;
-        //             }
-        //      }
-
-        button {
-            margin-top: auto; /* Push the button to the bottom */
-            border-radius: 6px;
-
-            width: 80px;
-            height: 40px;
-
-            background-color: #dadada;
-            border: 1px solid #cecece;
-
-            transition: background-color 0.2s ease;
-            cursor: pointer;
-
-            display: flex;
-            justify-content: center;
-            align-items: center;
-
-            flex-shrink: 0;
-
-            transition: background-color 0.2s ease, width 0.2s ease, opacity 0.2s ease;
-
-            filter: drop-shadow(0px 0px 3px rgba(0, 0, 0, 0.25));
-
-            &:hover {
-                background-color: #cecece;
-            }
-
-            &:active  {
-                background-color: #cecece;
-                scale: 0.95;
-            }
-        }
-    }
-
-    .editor-state-popup {
-        width: 500px;
-        min-height: 220px;
-        max-width: 80vw;
-        max-height: 80vw;
-
-        display: flex;
-        flex-direction: column;
-        justify-content: flex-start;
-        align-items: center;
-        gap: 20px;
-        margin-top: 1rem;
-        color: #231f20;
-
-        .popup-status {
-            width: 100%;
-            text-align: center;
-            font-family: Inter, sans-serif;
-            font-size: 1.25rem;
-            line-height: 1.35;
-            color: #31292b;
-        }
-
-        .progress-wrap {
-            width: 100%;
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-
-        .progress-label {
-            align-self: flex-end;
-            font-family: Inter, sans-serif;
-            font-size: 0.92rem;
-            font-weight: 700;
-            color: #6a5c60;
-        }
-
-        .popup-error {
-            width: 100%;
-            box-sizing: border-box;
-            padding: 14px 16px;
-            border-radius: 10px;
-            border: 1px solid #e7b4ba;
-            background-color: #fff3f4;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-        }
-
-        .popup-error-message {
-            font-family: Inter, sans-serif;
-            font-size: 1rem;
-            line-height: 1.45;
-            color: #5e1f28;
-            overflow-wrap: break-word;
-            white-space: pre-wrap;
-            width: 100%;
-        }
-
-        button {
-            margin-top: auto;
-            border-radius: 6px;
-
-            width: 80px;
-            height: 40px;
+        .setting-row {
             padding: 0;
-
-            background-color: #dadada;
-            border: 1px solid #cecece;
-
-            cursor: pointer;
-
-            display: flex;
-            justify-content: center;
-            align-items: center;
-
-            flex-shrink: 0;
-
-            transition: background-color 0.2s ease, width 0.2s ease, opacity 0.2s ease;
-
-            filter: drop-shadow(0px 0px 3px rgba(0, 0, 0, 0.25));
-
-            &:hover {
-                background-color: #cecece;
-            }
-
-            &:active  {
-                background-color: #cecece;
-                scale: 0.95;
-            }
-        }
-
-        span {
-            font-family: Inter, sans-serif;
-        }
-
-        progress {
-            width: 100%;
-            height: 12px;
-            border-radius: 999px;
-            overflow: hidden;
-            accent-color: #c44b5c;
         }
     }
 
-
+    .build-string {
+        font-family: var(--mono);
+        font-size: 0.68rem;
+        color: var(--muted);
+    }
 </style>

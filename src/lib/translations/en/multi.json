@@ -1,0 +1,13 @@
+{
+    "title": "One of many",
+    "description": "Each press runs one of its options, in turn or at random",
+    "mode.cycle": "Cycle",
+    "mode.random": "Random",
+    "mode_hint.cycle": "Each press runs the next option; letting go ends that option.",
+    "mode_hint.random": "Each press runs a random option; letting go ends that option.",
+    "reset_on_layer_change": "Start over on a layer change",
+    "no_repeat": "Never the same twice in a row",
+    "option": "Option {{number}}",
+    "add_option": "Add option",
+    "remove_option": "Remove option"
+}

@@ -4,7 +4,12 @@ import type { SvelteComponent } from 'svelte';
 import MidiActionBody from "./MidiActionBody.svelte";
 import { Music } from "carbon-icons-svelte";
 import type { MidiActionData } from "./MidiActionData";
-import {MidiType, MidiTypeMapShort, AnalogSource} from "./MidiActionData";
+import {MidiType, MidiTypeMapShort, AnalogSource, NOTE_FLAG_MPE, noteIsMpe, mpeSlideRange, mpeX, mpeY} from "./MidiActionData";
+import { noteName } from "$lib/modules/NoteLayout";
+import type { ModuleExportContext } from "$lib/modules/Module";
+import { exportedZone } from "$lib/editor/MpeZones";
+import { hasTouch } from "$lib/editor/DeviceModel";
+import { get } from "svelte/store";
 
 export function SysexToByteArray(sysex?: string | null): Uint8Array | Error {
     try {
@@ -103,7 +108,8 @@ export function SysexToByteArray(sysex?: string | null): Uint8Array | Error {
 
 export class MidiAction implements Action {
     static readonly identifier: string = "midi";
-    static readonly description: string = "midi.description";
+    static readonly description: string = "midi.title";
+    static readonly hint: string = "midi.description";
     static readonly icon: SvelteComponent = Music;
     static readonly body: SvelteComponent = MidiActionBody;
 
@@ -134,6 +140,13 @@ export class MidiAction implements Action {
                 this.data.data.source = data[3];
                 this.data.data.begin = data[4];
                 this.data.data.end = data[5];
+                // Optional flags after the note, then the MPE slide range, X and Y; a map from before them
+                // has none, and they read as their defaults.
+                const note = this.data.data as any;
+                note.mpe = (Number(data[6] ?? 0) & NOTE_FLAG_MPE) !== 0;
+                note.slideRange = mpeSlideRange({ slideRange: data[7] });
+                note.mpeX = mpeX({ mpeX: data[8] });
+                note.mpeY = mpeY({ mpeY: data[9] });
             }
             else if(this.data.type == MidiType.ControlChange || this.data.type == MidiType.RPN || this.data.type == MidiType.NRPN)
             {
@@ -147,6 +160,10 @@ export class MidiAction implements Action {
             {
                 this.data.data.channel = data[1];
                 this.data.data.control = data[2];
+            }
+            else if(this.data.type == MidiType.ChannelPressure)
+            {
+                this.data.data = { channel: data[1], source: data[2], begin: data[3], end: data[4] };
             }
             else if(this.data.type == MidiType.PitchBend)
             {
@@ -194,16 +211,24 @@ export class MidiAction implements Action {
 
     }
 
-    export(): any[] | undefined {
+    export(ctx?: ModuleExportContext): any[] | undefined {
         var data = []
         data.push(this.data.type);
         if(this.data.type == MidiType.Note)
         {
-            data.push(this.data.data.channel);
+            // MPE needs a touch surface: without one the note goes out as a plain one.
+            const note = this.data.data as any;
+            const mpe = noteIsMpe(note) && (ctx?.touch ?? true);
+            // An MPE note's channel names its zone: 1 lower or 16 upper, the one it plays in.
+            data.push(mpe ? exportedZone(ctx?.zones, note.channel) : note.channel);
             data.push(this.data.data.note);
             data.push(this.data.data.source);
             data.push(this.data.data.begin);
             data.push(this.data.data.end);
+            // Flags only when one is set, so a note without MPE exports as it always has; with MPE all
+            // of flags, slide range, X and Y.
+            if (mpe)
+                data.push(NOTE_FLAG_MPE, mpeSlideRange(this.data.data), mpeX(this.data.data), mpeY(this.data.data));
         }
         else if(this.data.type == MidiType.ControlChange || this.data.type == MidiType.RPN || this.data.type == MidiType.NRPN)
         {
@@ -217,6 +242,13 @@ export class MidiAction implements Action {
         {
             data.push(this.data.data.channel);
             data.push(this.data.data.control);
+        }
+        else if(this.data.type == MidiType.ChannelPressure)
+        {
+            data.push(this.data.data.channel);
+            data.push(this.data.data.source);
+            data.push(this.data.data.begin);
+            data.push(this.data.data.end);
         }
         else if(this.data.type == MidiType.PitchBend)
         {
@@ -264,7 +296,7 @@ export class MidiAction implements Action {
                 switch (this.data.type)
                 {
                     case MidiType.Note:
-                        return this.data.data.note;
+                        return noteName(Number(this.data.data.note)) + (noteIsMpe(this.data.data) && get(hasTouch) ? " · MPE" : "");
                     case MidiType.ControlChange:
                     case MidiType.ProgramChange:
                     case MidiType.NRPN:

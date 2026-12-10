@@ -1,6 +1,6 @@
 {
-    "description": "控制界面的层级",
-    "title": "控制界面的层级",
+    "description": "切换、开关或临时打开一个层",
+    "title": "层",
     "previewTitle": "层面",
     "mode.persistence": "持久",
     "mode.momentary": "瞬时",

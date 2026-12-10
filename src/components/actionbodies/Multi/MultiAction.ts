@@ -1,81 +1,87 @@
 import type { Action, ActionInfoType } from "../ActionRegistry";
 import type { SvelteComponent } from 'svelte';
 
-import LayerActionBody from "./LayerActionBody.svelte";
-import { TreeViewAlt } from "carbon-icons-svelte";
-import type { LayerActionData} from "./LayerActionData";
-import {LayerActionMode, LayerActionType, LayerActionOption} from "./LayerActionData";
+import MultiActionBody from "./MultiActionBody.svelte";
+import { WatsonHealthStackedScrolling_1 } from "carbon-icons-svelte";
+import type { ActionEntry } from "$lib/controls/ActionEntry";
+import { exportList, importList } from "$lib/controls/ActionEntry";
 
+export const MultiModes = ["cycle", "random"] as const;
+export type MultiMode = typeof MultiModes[number];
+export const MAX_OPTIONS = 16;
+
+const FLAG_RESET_ON_LAYER_CHANGE = 1 << 0;
+const FLAG_NO_REPEAT = 1 << 1;
+
+export type MultiActionData = {
+    actionIdentifier: string,
+    mode: MultiMode,
+    resetOnLayerChange: boolean, // Cycle: start over at option 1 when the top layer changes
+    noRepeat: boolean,           // Random: never the same option twice in a row
+    options: ActionEntry[][],    // 1 to 16; each press runs one of them
+};
+
+// Runs one of its options on each press, in turn or at random. Data after the four entry fields:
+//   [mode (0 cycle, 1 random), flags, option, option, ...]
 export class MultiAction implements Action {
-    static readonly identifier: string = "Multi";
-    static readonly description: string = "Tap though Multiple Actions";
-    static readonly icon: SvelteComponent = TreeViewAlt;
-    static readonly body: SvelteComponent = LayerActionBody;
+    static readonly identifier: string = "multi";
+    static readonly description: string = "multi.title";
+    static readonly hint: string = "multi.description";
+    static readonly icon: SvelteComponent = WatsonHealthStackedScrolling_1;
+    // Read when drawn, not when this module loads: the body shows action lists, which lead back here.
+    static get body(): SvelteComponent { return MultiActionBody; }
 
-    data: LayerActionData;
+    data: MultiActionData;
 
     constructor() {
+        // A new multi starts with two empty options to fill.
         this.data = {
-            mode: Object.keys(LayerActionMode)[0],
-            type: Object.keys(LayerActionType)[0],
-            option: Object.keys(LayerActionOption)[0],
-            relative: false,
-            layer: 1
-        }
+            actionIdentifier: MultiAction.identifier,
+            mode: "cycle",
+            resetOnLayerChange: false,
+            noRepeat: false,
+            options: [[], []],
+        };
     }
 
-    import(data: any[]): boolean {
-        try
-        {   
-            this.data.mode = Object.keys(LayerActionMode).find(key => LayerActionMode[key] === (data[0] & 0b1111));
-            this.data.type = Object.keys(LayerActionType).find(key => LayerActionType[key] === ((data[0] >> 4) & 0b1111));
-            this.data.option = Object.keys(LayerActionOption).find(key => LayerActionOption[key] === ((data[0] >> 8) & 0b1111));
-            this.data.relative = (data[0] >> 15) > 0;
-            this.data.layer = data[1];
-
-            if(!this.data.relative) this.data.layer += 1; // In the UI data, it is 1-16, but in the export it is 0-15
-
-            if(this.data.mode == undefined) return false;
-            if(!this.data.relative && (this.data.layer < 1 || this.data.layer > 16)) return false;
-            if(this.data.relative && (this.data.layer < -15 || this.data.layer > 15)) return false;
-            return true; 
-        }
-        catch (error)
-        {
-            throw new Error("LayerAction: Import Failed");
-            return false;
-        }
-
+    import(data: any[], ctx?: any): boolean {
+        if (!Array.isArray(data) || data.length < 3) return false;
+        const mode = MultiModes[Number(data[0])];
+        if (mode === undefined) return false;
+        const flags = Number(data[1]);
+        this.data = {
+            actionIdentifier: MultiAction.identifier,
+            mode,
+            resetOnLayerChange: (flags & FLAG_RESET_ON_LAYER_CHANGE) !== 0,
+            noRepeat: (flags & FLAG_NO_REPEAT) !== 0,
+            options: data.slice(2, 2 + MAX_OPTIONS).map((option) => importList(option, ctx)),
+        };
+        return true;
     }
 
-    export(): any[] | undefined {
-        var data = []
-        data[0] = LayerActionMode[this.data.mode];
-        data[0] += LayerActionMode[this.data.type] << 4;
-        data[0] += LayerActionMode[this.data.option] << 8;
-        data[0] += this.data.relative ? (0b1 << 15) : 0;
+    export(ctx?: any): any[] | undefined {
+        let flags = 0;
+        if (this.data.mode === "cycle" && this.data.resetOnLayerChange) flags |= FLAG_RESET_ON_LAYER_CHANGE;
+        if (this.data.mode === "random" && this.data.noRepeat) flags |= FLAG_NO_REPEAT;
+        const options = this.data.options.slice(0, MAX_OPTIONS);
+        return [
+            MultiModes.indexOf(this.data.mode),
+            flags,
+            ...(options.length > 0 ? options : [[]]).map((option) => exportList(option, ctx)),
+        ];
+    }
 
-        data[1] = this.data.layer;
-
-        if(!this.data.relative) data[1] -= 1; // In the UI data, it is 1-16, but in the export it is 0-15
-
-        return data;
+    // What a key shows for it: ⟳ or ⤨ and the number of options.
+    badge(): string {
+        return `${this.data.mode === "cycle" ? "⟳" : "⤨"}${this.data.options.length}`;
     }
 
     info(type: ActionInfoType): string | null {
-        switch(type)
-        {
+        switch (type) {
             case "Title":
-                return "Layer"
+                return "multi.title";
             case "Subtitle":
-                if(this.data.relative)
-                {
-                    return this.data.layer > 0 ? `+${this.data.layer}` : this.data.layer.toString();
-                }
-                else
-                {
-                    return this.data.layer.toString();
-                }
+                return this.badge();
         }
         return null;
     }

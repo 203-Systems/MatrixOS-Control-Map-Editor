@@ -1,6 +1,6 @@
 {
-	"description": "Layer-Steuerung",
-	"title": "Layer-Steuerung",
+	"description": "Einen Layer wechseln, umschalten oder kurz öffnen",
+	"title": "Layer",
 	"previewTitle": "Layer",
 	"mode.persistence": "Beständig",
 	"mode.momentary": "Momentan",

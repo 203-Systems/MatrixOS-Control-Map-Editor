@@ -79,3 +79,39 @@ export function rgb_to_hsl(red: number, green: number, blue: number): [number, n
 
     return [hue, saturation, lightness * 100];
 }
+
+// "#rrggbb" from what someone typed or pasted: "f80", "#FF8800", "ff8800". Undefined if it is not a color.
+export function normalizeHex(text: string): string | undefined {
+    let hex = text.trim().replace(/^#/, "").toLowerCase();
+    if (/^[0-9a-f]{3}$/.test(hex)) hex = hex.split("").map((c) => c + c).join("");
+    return /^[0-9a-f]{6}$/.test(hex) ? `#${hex}` : undefined;
+}
+
+// Hue in degrees (0-360), saturation and value 0-1.
+export function hexToHsv(hex: string): [number, number, number] {
+    const value = parseInt((normalizeHex(hex) ?? "#000000").slice(1), 16);
+    const r = ((value >> 16) & 0xff) / 255;
+    const g = ((value >> 8) & 0xff) / 255;
+    const b = (value & 0xff) / 255;
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const delta = max - min;
+    let hue = 0;
+    if (delta > 0) {
+        if (max === r) hue = 60 * (((g - b) / delta) % 6);
+        else if (max === g) hue = 60 * ((b - r) / delta + 2);
+        else hue = 60 * ((r - g) / delta + 4);
+    }
+    if (hue < 0) hue += 360;
+    return [hue, max === 0 ? 0 : delta / max, max];
+}
+
+export function hsvToHex(hue: number, saturation: number, value: number): string {
+    const h = ((hue % 360) + 360) % 360;
+    const c = value * saturation;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = value - c;
+    const [r, g, b] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    const byte = (v: number) => Math.round((v + m) * 255).toString(16).padStart(2, "0");
+    return `#${byte(r)}${byte(g)}${byte(b)}`;
+}

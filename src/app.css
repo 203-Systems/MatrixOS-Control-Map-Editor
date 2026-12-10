@@ -1,0 +1,353 @@
+/* Shared look with the Matrix OS Developer Toolkit (MystrixSim WebUI): neutral greys, square
+   corners, color only where the device has LEDs. */
+
+:root {
+  --sans: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", Consolas, "Fira Mono", monospace;
+
+  font-family: var(--sans);
+  line-height: 1.4;
+  font-weight: 400;
+  font-size: 15px;
+  color-scheme: dark;
+
+  color: #d4d4d8;
+
+  --text: #d4d4d8;
+  --text-strong: #fafafa;
+  --muted: rgba(212, 212, 216, 0.55);
+  --faint: rgba(212, 212, 216, 0.32);
+
+  --bg-0: #0d0d10;
+  --bg-1: #111114;
+  --bg-2: #18181c;
+  --bg-3: #222227;
+  --panel: #141418;
+  --border: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.13);
+
+  /* Selection and primary actions are white; color is left to the LEDs. */
+  --accent: #fafafa;
+  --accent-soft: rgba(255, 255, 255, 0.08);
+  --accent-2: #a1a1aa;
+  --accent-2-soft: rgba(255, 255, 255, 0.06);
+  --ok: #6bdd8b;
+  --warn: #f0b84b;
+  --danger: #ff6b6b;
+  --danger-soft: rgba(255, 107, 107, 0.1);
+
+  --radius-sm: 2px;
+  --radius: 3px;
+  --radius-lg: 4px;
+
+  --device-body: #131316;
+  --device-border: #2a2a30;
+  --device-button: rgb(160, 160, 160);
+
+  /* Form fields */
+  --field-bg: #0f0f12;
+  --field-border: rgba(255, 255, 255, 0.1);
+  --field-hover: rgba(255, 255, 255, 0.2);
+  --field-height: 28px;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg-0);
+  color: var(--text);
+}
+
+body {
+  overflow: hidden;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+::selection {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+button {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+input, select, textarea {
+  font-family: inherit;
+  color: var(--text);
+}
+
+:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* Buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+  user-select: none;
+}
+.btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: var(--text-strong);
+}
+.btn:active {
+  background: rgba(255, 255, 255, 0.1);
+}
+.btn:disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.btn-primary {
+  background: var(--text-strong);
+  border-color: var(--text-strong);
+  color: var(--bg-0);
+  font-weight: 600;
+}
+.btn-primary:hover {
+  background: #e4e4e7;
+  border-color: #e4e4e7;
+  color: var(--bg-0);
+}
+.btn-danger:hover {
+  background: var(--danger-soft);
+  border-color: rgba(255, 107, 107, 0.45);
+  color: #ffb3b3;
+}
+.btn-ghost {
+  border-color: transparent;
+  background: none;
+}
+.btn-icon {
+  width: 28px;
+  padding: 0;
+}
+
+/* Panels */
+.panel-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+
+.panel-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-2);
+}
+
+.panel-hero-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.panel-hero-desc {
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: var(--muted);
+}
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.panel-section-title {
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 0.66rem;
+  font-family: var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.tag-accent {
+  color: var(--bg-0);
+  border-color: var(--text-strong);
+  background: var(--text-strong);
+}
+.tag-violet {
+  color: var(--text-strong);
+  border-color: var(--border-strong);
+  background: rgba(255, 255, 255, 0.08);
+}
+.tag-warn {
+  color: var(--warn);
+  border-color: rgba(240, 184, 75, 0.25);
+  background: rgba(240, 184, 75, 0.08);
+}
+
+/* Segmented control */
+.segmented {
+  display: flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--field-bg);
+}
+.segmented button {
+  flex: 1;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  transition: background 0.12s, color 0.12s;
+}
+.segmented button:hover {
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.03);
+}
+.segmented button.active {
+  background: var(--bg-3);
+  border-color: var(--border-strong);
+  color: var(--text-strong);
+}
+
+/* Setting rows used inside actions and modules */
+.setting-row {
+  min-height: 36px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  color: var(--text);
+}
+
+.setting-row > span:first-child {
+  color: var(--muted);
+}
+
+.note-text {
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--muted);
+  padding: 0 12px;
+}
+
+/* Callouts: a tinted box with an icon on the left. Warnings are amber (not red: nothing failed),
+   information a calm blue. */
+.warning-box,
+.info-box {
+  /* Same insets as the inspector's other boxes (.panel-hero), so the icon lines up with their text */
+  --callout-pad-y: 9px;
+  --callout-pad-x: 14px;
+  --callout-icon-size: 15px;
+  position: relative;
+  padding: var(--callout-pad-y) var(--callout-pad-x) var(--callout-pad-y) calc(var(--callout-pad-x) + var(--callout-icon-size) + 8px);
+  border-radius: var(--radius-lg);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  animation: callout-in 0.18s ease-out;
+}
+
+/* The icon sits on the first line of text, however many lines there are */
+.warning-box::before,
+.info-box::before {
+  content: "";
+  position: absolute;
+  left: var(--callout-pad-x);
+  top: calc(var(--callout-pad-y) + (1.5em - var(--callout-icon-size)) / 2);
+  width: var(--callout-icon-size);
+  height: var(--callout-icon-size);
+  background: currentColor;
+  -webkit-mask: var(--callout-icon) center / contain no-repeat;
+  mask: var(--callout-icon) center / contain no-repeat;
+}
+
+.warning-box {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 1 15.6 14.6H.4ZM7.2 5.6h1.6v4.8H7.2Zm0 6h1.6v1.6H7.2Z'/%3E%3C/svg%3E");
+  border: 1px solid rgba(240, 184, 75, 0.38);
+  background: rgba(240, 184, 75, 0.15);
+  color: #ffe3ad;
+  font-weight: 500;
+}
+
+.warning-box::before {
+  background: var(--warn);
+}
+
+.info-box {
+  --callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 .8a7.2 7.2 0 1 0 0 14.4A7.2 7.2 0 0 0 8 .8ZM7.2 6.8h1.6v4.8H7.2Zm0-2.8h1.6v1.6H7.2Z'/%3E%3C/svg%3E");
+  border: 1px solid rgba(120, 170, 255, 0.24);
+  background: rgba(120, 170, 255, 0.08);
+  color: #c9dafb;
+}
+
+.info-box::before {
+  background: #8fb4ff;
+}
+
+@keyframes callout-in {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: none; }
+}

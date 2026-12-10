@@ -10,7 +10,8 @@ import {t} from "$lib/translations";
 
 export class KeyboardAction implements Action {
     static readonly identifier: string = "keyboard";
-    static readonly description: string = "keyboard.description";
+    static readonly description: string = "keyboard.title";
+    static readonly hint: string = "keyboard.description";
     static readonly icon: SvelteComponent = Keyboard;
     static readonly body: SvelteComponent = KeyboardActionBody;
 

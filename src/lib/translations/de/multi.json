@@ -1,0 +1,13 @@
+{
+    "title": "Eins von vielen",
+    "description": "Jeder Druck führt eine seiner Optionen aus, reihum oder zufällig",
+    "mode.cycle": "Reihum",
+    "mode.random": "Zufällig",
+    "mode_hint.cycle": "Jeder Druck führt die nächste Option aus; Loslassen beendet sie.",
+    "mode_hint.random": "Jeder Druck führt eine zufällige Option aus; Loslassen beendet sie.",
+    "reset_on_layer_change": "Bei Ebenenwechsel von vorn",
+    "no_repeat": "Nie zweimal dieselbe",
+    "option": "Option {{number}}",
+    "add_option": "Option hinzufügen",
+    "remove_option": "Option entfernen"
+}

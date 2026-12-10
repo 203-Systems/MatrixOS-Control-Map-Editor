@@ -1,6 +1,6 @@
 {
-    "description": "Control the Map Layers",
-    "title": "Control the Map Layers",
+    "description": "Switch, toggle or briefly open a layer",
+    "title": "Layer",
     "previewTitle": "Layer",
     "mode.persistence": "Persistence",
     "mode.momentary": "Momentary",

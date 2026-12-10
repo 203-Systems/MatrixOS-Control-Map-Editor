@@ -8,7 +8,8 @@ import {LayerActionMode, LayerActionType, LayerActionOption} from "./LayerAction
 
 export class LayerAction implements Action {
     static readonly identifier: string = "layer";
-    static readonly description: string = "layer.description";
+    static readonly description: string = "layer.title";
+    static readonly hint: string = "layer.description";
     static readonly icon: SvelteComponent = Layers;
     static readonly body: SvelteComponent = LayerActionBody;
 
@@ -52,8 +53,8 @@ export class LayerAction implements Action {
     export(): any[] | undefined {
         var data = []
         data[0] = LayerActionMode[this.data.mode];
-        data[0] += LayerActionMode[this.data.type] << 4;
-        data[0] += LayerActionMode[this.data.option] << 8;
+        data[0] += LayerActionType[this.data.type] << 4;
+        data[0] += LayerActionOption[this.data.option] << 8;
         data[0] += this.data.relative ? (0b1 << 15) : 0;
 
         data[1] = this.data.layer;

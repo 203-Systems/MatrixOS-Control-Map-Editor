@@ -1,6 +1,4 @@
 <script lang="ts">
-    import type {MidiActionData} from "/src/components/actionbodies/Midi/MidiActionData";
-    import ActionTemplate from "./ActionTemplate.svelte";
     import {TrashCan, ChevronDown, ChevronRight} from "carbon-icons-svelte";
     import { createEventDispatcher } from 'svelte';
     import './Action.css';
@@ -13,20 +11,20 @@
 
 <div class="action-body" class:is-expanded={expanded}>
     <div class="action-header">
-        <div class="action-icon" on:click={() => expanded = !expanded}>
+        <div class="action-icon" on:click={() => expanded = !expanded} role="button" tabindex="0">
             {#if expanded}
-                <ChevronDown/>
+                <ChevronDown size={16}/>
             {:else}
-                <ChevronRight/>
+                <ChevronRight size={16}/>
             {/if}
         </div>
 
-        <div class="action-title">
+        <div class="action-title" on:click={() => expanded = !expanded}>
             <span>{actionTitle}</span>
         </div>
 
-        <div class="action-icon delete-icon" on:click={() => dispatch('removeAction')}>
-            <TrashCan/>
+        <div class="action-icon delete-icon" on:click={() => dispatch('removeAction')} role="button" tabindex="0">
+            <TrashCan size={16}/>
         </div>
     </div>
 
@@ -36,6 +34,3 @@
         </div>
     {/if}
 </div>
-
-<style lang="scss">
-</style>

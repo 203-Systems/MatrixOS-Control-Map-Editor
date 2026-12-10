@@ -10,7 +10,8 @@ import { GamepadDpadDirectionFriendlyName } from "./GamepadActionData";
 
 export class GamepadAction implements Action {
     static readonly identifier: string = "gamepad";
-    static readonly description: string = "gamepad.description";
+    static readonly description: string = "gamepad.title";
+    static readonly hint: string = "gamepad.description";
     static readonly icon: SvelteComponent = GameConsole;
     static readonly body: SvelteComponent = GamepadActionBody;
 
@@ -53,6 +54,8 @@ export class GamepadAction implements Action {
     }
 
     export(): any[] | undefined {
+        // Nothing picked yet: left out of the map, as a keyboard action without a key is.
+        if (this.data.key === undefined || this.data.key === null) return undefined;
         var data:number[] = []
         data.push(this.data.key);
 

@@ -11,6 +11,7 @@
         | { [key: string]: string }
         | Map<string|number, string>;
     export let value: any;
+    export let translate: boolean = true; // Option texts are i18n keys
 
     let dropdownMain: HTMLDivElement;
     let expanded: boolean = false;
@@ -78,7 +79,8 @@ $: {
 
     if (!found) return String(selectedValue);
 
-    return typeof found === 'object' ? $t(found.value) : $t(found);
+    const text = typeof found === 'object' ? found.value : found;
+    return translate ? $t(text) : text;
 }
 
 
@@ -103,7 +105,7 @@ $: {
         <div class="option-selector" style="width: {dropdownMain?.clientWidth + 20 || 140}px" use:clickOutside on:outclick={() => expanded = false}>
             {#each parsedOptions as option}
                 <div class="selectable-option" on:click={() => selectOption(option.key)}>
-                    <span>{$t(option.value)}</span>
+                    <span>{translate ? $t(option.value) : option.value}</span>
                 </div>
             {/each}
         </div>
@@ -112,90 +114,84 @@ $: {
 
 <style lang="scss">
     .dropdown-body {
-        min-width: 120px;
-        height: 32px;
-        background: white;
-        border: 1px solid gray;
-        border-radius: 6px;
+        min-width: 130px;
+        height: var(--field-height);
+        background: var(--field-bg);
+        border: 1px solid var(--field-border);
+        border-radius: var(--radius);
         user-select: none;
+        transition: border-color 0.12s;
+
+        &:hover {
+            border-color: var(--field-hover);
+        }
 
         .dropdown-main {
-            height: 32px;
+            height: 100%;
             display: grid;
-            grid-template-columns: 1fr 18px;
+            grid-template-columns: 1fr 22px;
             cursor: pointer;
             overflow: hidden;
 
             .dropdown-selection-display {
                 display: flex;
                 align-items: center;
-                padding: 8px 8px; /* Add 8px padding to the left and right */
-                font-family: Inter, sans-serif;
-                font-size: 14px;
+                padding: 0 8px;
+                font-size: 0.8rem;
+                color: var(--text);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                min-width: 0;
+
+                span {
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
             }
 
             .dropdown-button {
-                background: lightgray;
                 display: flex;
                 justify-content: center;
                 align-items: center;
-
-                &:hover {
-                    background-color: #b7b7b7;
-                }
+                color: var(--muted);
+                border-left: 1px solid var(--field-border);
             }
         }
 
         .option-selector {
             position: fixed;
+            z-index: 1000;
             margin-top: 6px;
             margin-left: -10px;
-            padding: 6px 0;
-            max-height: 200px;
+            padding: 4px;
+            max-height: 240px;
             overflow-y: auto;
-            background: white;
-            border: 1px solid gray;
-            border-radius: 6px;
+            background: var(--bg-2);
+            border: 1px solid var(--border-strong);
+            border-radius: var(--radius-lg);
             display: flex;
             flex-direction: column;
-            gap: 0.2rem;
-            filter: drop-shadow(0px 4px 4px rgba(0, 0, 0, 0.25));
+            gap: 2px;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5);
 
             .selectable-option {
                 min-height: 28px;
                 display: flex;
                 align-items: center;
-                text-indent: 8px;
-                background-color: #efefef;
+                padding: 0 8px;
+                border-radius: var(--radius);
                 cursor: pointer;
+                color: var(--text);
 
                 span {
-                    font-family: Inter, sans-serif;
-                    font-size: 14px;
+                    font-size: 0.8rem;
                 }
 
                 &:hover {
-                    background-color: #dde5ff;
+                    background-color: var(--accent-soft);
+                    color: var(--accent);
                 }
-            }
-
-            &::-webkit-scrollbar {
-                width: 10px;
-            }
-
-            &::-webkit-scrollbar-track {
-                background: #ffffff;
-            }
-
-            &::-webkit-scrollbar-thumb {
-                padding: 2px;
-                background: #b9b9b9;
-                border: 2px solid #ffffff;
-                border-radius: 8px;
-            }
-
-            &::-webkit-scrollbar-thumb:hover {
-                background: #8c8c8c;
             }
         }
     }

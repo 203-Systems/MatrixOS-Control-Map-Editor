@@ -34,8 +34,8 @@
     box-sizing: border-box;
     padding: 0 12px;
 
-    font-family: Roboto, sans-serif;
-    font-size: 14px;
+    font-family: var(--sans);
+    font-size: 0.8rem;
     flex-direction: column; /* Stack the children vertically */
     margin-bottom: 12px; /* Add spacing between slots */
 }
@@ -44,9 +44,9 @@
     width: 100%; /* Full width */
     min-height: 40px; /* Start height */
     padding: 8px;
-    font-size: 14px;
+    font-size: 0.8rem;
     box-sizing: border-box; /* Include padding in dimensions */
-    border: 1px solid #ccc;
+    border: 1px solid var(--field-border);
     border-radius: 4px;
     overflow: hidden; /* Hide scrollbars */
     white-space: pre-wrap; /* Preserve line breaks */
@@ -55,7 +55,7 @@
 }
 
 .auto-expand:focus {
-    border-color: #007BFF; /* Optional: Highlight border on focus */
-    box-shadow: 0 0 4px rgba(0, 123, 255, 0.25); /* Optional: Subtle focus glow */
+    border-color: var(--accent); /* Optional: Highlight border on focus */
+    box-shadow: 0 0 4px rgba(255, 255, 255, 0.25); /* Optional: Subtle focus glow */
 }
 </style>

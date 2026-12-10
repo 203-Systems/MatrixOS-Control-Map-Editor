@@ -1,0 +1,75 @@
+.module-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: rgba(255, 255, 255, 0.02);
+    display: flex;
+    flex-direction: column;
+    padding: 4px 0;
+}
+
+.module-card-title {
+    padding: 8px 12px 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+}
+
+.module-card-title.with-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 6px;
+}
+
+.module-card.off {
+    padding-bottom: 0;
+}
+
+.module-card .segmented {
+    margin: 4px 12px 6px;
+}
+
+.module-card .note-text {
+    padding: 2px 12px 8px;
+}
+
+.module-value {
+    font-family: var(--mono);
+    font-size: 0.74rem;
+    color: var(--accent);
+}
+
+.range-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+    justify-content: flex-end;
+}
+
+.range-row input[type="range"] {
+    flex: 1;
+    max-width: 150px;
+    accent-color: var(--accent);
+}
+
+.color-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 2px 0;
+}
+
+/* A number with its unit, e.g. "4 keys" or "4 × 4 keys" */
+.unit-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.unit-field .unit {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--muted);
+}

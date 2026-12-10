@@ -1,27 +1,26 @@
 <script lang="ts">
-    import { Checkmark } from "carbon-icons-svelte";
     import { createEventDispatcher } from 'svelte';
 
     const dispatch = createEventDispatcher();
 
     export let checked: boolean
     export let text: string = ""
+    export let disabled: boolean = false
 
     function changed(): void {
+        if (disabled) return
         checked = !checked
         dispatch('changed', { checked: checked })
     }
 </script>
 
-<div class="checkbox-body">
-    <div class="checkbox" on:click={() => changed()}>
-        <div class="inner-checkbox" class:checked={checked}>
-            <Checkmark size={16}/>
-        </div>
+<div class="checkbox-body" class:disabled>
+    <div class="checkbox" class:checked={checked} on:click={() => changed()} role="switch" aria-checked={checked} aria-disabled={disabled}>
+        <div class="inner-checkbox" class:checked={checked}></div>
     </div>
 
     {#if text !== ""}
-        <span>Toggle</span>
+        <span>{text}</span>
     {/if}
 </div>
 
@@ -29,49 +28,53 @@
     .checkbox-body {
         display: flex;
         align-items: center;
-
         user-select: none;
-        -moz-user-select: none;
-        -ms-user-select: none;
         -webkit-user-select: none;
 
         .checkbox {
-            width: 28px;
-            height: 28px;
-            background: white;
-            border: 1px solid gray;
-            border-radius: 6px;
-
+            width: 32px;
+            height: 18px;
+            padding: 2px;
+            border-radius: var(--radius);
+            background: var(--field-bg);
+            border: 1px solid var(--field-border);
             cursor: pointer;
+            transition: background 0.15s, border-color 0.15s;
 
-            display: flex;
-            justify-content: center;
-            align-items: center;
+            &:hover {
+                border-color: var(--field-hover);
+            }
+
+            &.checked {
+                background: var(--text-strong);
+                border-color: var(--text-strong);
+            }
 
             .inner-checkbox {
-                width: 28px;
-                height: 28px;
-
-                display: flex;
-                justify-content: center;
-                align-items: center;
-
-                scale: 0.2;
-                opacity: 0;
-
-                transition: scale 0.2s ease, opacity 0.2s ease;
+                width: 12px;
+                height: 12px;
+                border-radius: var(--radius-sm);
+                background: var(--muted);
+                transition: transform 0.15s ease, background 0.15s ease;
 
                 &.checked {
-                    scale: 1;
-                    opacity: 1;
+                    transform: translateX(14px);
+                    background: var(--bg-0);
                 }
             }
         }
 
         span {
             margin-left: 0.6rem;
-            font-family: Inter, sans-serif;
+            font-size: 0.8rem;
+        }
+
+        &.disabled {
+            opacity: 0.4;
+
+            .checkbox {
+                cursor: default;
+            }
         }
     }
 </style>
-

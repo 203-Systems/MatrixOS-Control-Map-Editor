@@ -1,12 +1,19 @@
-import type { KeyID } from "$lib/types/KeyID";
-import { actions, effects } from "/src/components/actionbodies/ActionRegistry"
-import type { Action, Effect, KeyAction } from '$lib/types/Action';
-import type { UniversalActionDesciptor, UniversalActionDesciptorDevice } from '$lib/types/UAD';
-import type { ActionType } from '$lib/types/ActionType';
 import * as cbor from 'cbor-web';
 import { HIDCommand, HIDWrite, HIDResponse} from "$lib/types/HIDProtocol";
 import type { DeviceDescriptor, UADStatus } from "$lib/types/HIDProtocol";
-import { Connect } from "carbon-icons-svelte";
+import type { UniversalActionDesciptor, UniversalActionDesciptorDevice } from '$lib/types/UAD';
+import type { ControlModule, ControlModuleClass, ModuleExportContext, ModuleImportContext, Rect } from "$lib/modules/Module";
+import { MODULE_MAX_SIZE, placedRect } from "$lib/modules/Module";
+import { modules as moduleRegistry } from "$lib/modules/ModuleRegistry";
+import { deviceModel, deviceModelLocked, isDeviceModel, modelFromProductName, modelHasTouch } from "./DeviceModel";
+import { mpeZones, playingZone, zonesFromArray, zonesToArray } from "./MpeZones";
+import type { MpeZone, MpeZones } from "./MpeZones";
+import { get } from "svelte/store";
+import { t } from "$lib/translations";
+
+const GRID_SIZE = 8;
+// The map format this editor writes, and the Custom Control Map major version that reads it.
+export const UAD_VERSION = 1;
 
 const DEVICE_TIMEOUT_DURATION = 1000;
 
@@ -51,8 +58,53 @@ export enum EditorState {
     PARSING_UAD_ERROR,
 }
 
+// The devices the connect dialog offers, and the ones connected without asking.
+const MYSTRIX_FILTERS: HIDDeviceFilter[] = [{ vendorId: 0x0203 }];
+// Report IDs the editor talks on (system and data).
+const EDITOR_REPORT_IDS = [0xCB, 0xFF];
+
+function matchesMystrix(device: HIDDevice): boolean {
+    return MYSTRIX_FILTERS.some((filter) =>
+        (filter.vendorId === undefined || filter.vendorId === device.vendorId) &&
+        (filter.productId === undefined || filter.productId === device.productId));
+}
+
+// A Mystrix can show up once for each of its HID interfaces: the first one with the editor's reports,
+// or else the first one.
+function pickMystrix(devices: HIDDevice[]): HIDDevice | undefined {
+    const mystrix = devices.filter(matchesMystrix);
+    return mystrix.find((device) => device.collections?.some((collection) =>
+        collection.outputReports?.some((report) => EDITOR_REPORT_IDS.includes(report.reportId ?? -1)))) ?? mystrix[0];
+}
+
+// New controls: a copy of the last one of the same type the user changed, kept across reloads; with
+// none yet, the defaults in a vivid color. The hues step round by the golden ratio from a random
+// start, so one new control after another never looks alike.
+const TEMPLATE_STORAGE = "controlTemplates";
+const GOLDEN_RATIO = 0.6180339887498949;
+let vividTurn = Math.random();
+
+function nextVividHue(): number {
+    vividTurn = (vividTurn + GOLDEN_RATIO) % 1;
+    return vividTurn * 360;
+}
+
+type ControlTemplate = { size: [number, number], actionList: string[], config: any[] };
+
+function loadTemplates(): { [identifier: string]: ControlTemplate } {
+    try {
+        if (typeof localStorage === "undefined") return {};
+        const saved = JSON.parse(localStorage.getItem(TEMPLATE_STORAGE) ?? "{}");
+        return saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
+    } catch {
+        return {};
+    }
+}
+
 export class Editor {
-    private data: KeyAction[][][] = []; //Layer, X, Y
+    private modules: ControlModule[][] = []; // Layer, then the controls on it
+    private passthrough: boolean[] = [];     // Per layer: a key it has nothing on goes to the layer below
+    private templates = loadTemplates();     // Per control type: the last one changed, as copied
     private selectedLayer: number = 0;
     private updateCallback: () => void;
     private device: HIDDevice | undefined;
@@ -73,71 +125,13 @@ export class Editor {
     }
 
     clear() {
-        // Reset Data
-        this.data = [];
+        this.modules = [[]];
+        this.passthrough = [true];
         this.selectedLayer = 0;
-        // Create a default layer
-        this.data.push([])
-        for (let y = 0; y < 8; y++) {
-            this.data[this.data.length - 1].push([])
-            for (let x = 0; x < 8; x++) {
-                this.data[this.data.length - 1][y].push({ actions: [], effects: [] })
-            }
-        }
-    }
-
-    addAction(key: KeyID, type: ActionType, actionIdentifier: string): void {
-        if (Array.isArray(key)) {
-            if (type === "action") {
-                this.data[this.selectedLayer]?.[key[0]]?.[key[1]].actions.push(new actions[actionIdentifier]);
-            } else if (type === "effect") {
-                this.data[this.selectedLayer]?.[key[0]]?.[key[1]].effects.push(new effects[actionIdentifier]);
-            }
-            this.updateCallback()
-        }
-    }
-
-    setActions(key: KeyID, actionData: KeyAction): void {
-        if (Array.isArray(key)) {
-            for (let action of actionData.actions) {
-                const newAction = new actions[action.data.actionIdentifier]
-                newAction.data = action.data
-
-                this.data[this.selectedLayer]?.[key[0]]?.[key[1]].actions.push(newAction);
-            }
-
-            for (let effect of actionData.effects) {
-                const newEffect = new effects[effect.data.actionIdentifier]
-                newEffect.data = effect.data
-
-                this.data[this.selectedLayer]?.[key[0]]?.[key[1]].effects.push(newEffect);
-            }
-
-            this.updateCallback()
-        }
-    }
-
-    removeAction(key: KeyID, type: ActionType, actionIndex: number): void {
-        if (Array.isArray(key)) {
-            if (type === "action") {
-                this.data[this.selectedLayer]?.[key[0]]?.[key[1]].actions.splice(actionIndex, 1);
-            } else if (type === "effect") {
-                this.data[this.selectedLayer]?.[key[0]]?.[key[1]].effects.splice(actionIndex, 1);
-            }
-            this.updateCallback()
-        }
-    }
-
-    getActions(key: KeyID): KeyAction | undefined {
-        // console.log(this.data[this.selectedLayer].grid[this.getNormalIndex(keyIndex)].actions)
-        if (Array.isArray(key)) {
-            return this.data[this.selectedLayer]?.[key[0]]?.[key[1]]
-        }
-        return undefined
     }
 
     getLayerCount(): number {
-        return this.data.length;
+        return this.modules.length;
     }
 
     getSelectedLayer(): number {
@@ -150,23 +144,18 @@ export class Editor {
     }
 
     createLayer(switchToNewLayer: boolean = true): void {
-        this.data.push([])
-
-        for (let y = 0; y < 8; y++) {
-            this.data[this.data.length - 1].push([])
-            for (let x = 0; x < 8; x++) {
-                this.data[this.data.length - 1][y].push({ actions: [], effects: [] })
-            }
-        }
+        this.modules.push([])
+        this.passthrough.push(true)
 
         if (switchToNewLayer) {
-            this.selectedLayer = this.data.length - 1;
+            this.selectedLayer = this.modules.length - 1;
         }
         this.updateCallback()
     }
 
     deleteLayer(layer: number): void {
-        this.data.splice(layer, 1);
+        this.modules.splice(layer, 1);
+        this.passthrough.splice(layer, 1); // The layers above keep their own setting as they move down
         if (this.getLayerCount() === 0) {
             this.createLayer();
         }
@@ -176,24 +165,201 @@ export class Editor {
         this.updateCallback();
     }
 
-    compressArray(array: any[], nested: bool = false): any[] { //Nest is for compressed array inside of compressed array
-        var bitmap = 0;
+    // Whether a layer passes a key it has nothing on to the layer below, when the map loads.
+    getPassthrough(layer: number): boolean {
+        return this.passthrough[layer] ?? true;
+    }
 
-        // Generate Bitmap, if the element is not empty, set the bit to 1
-        for (let i = 0; i < array.length; i++) {
-            if (array[i] != undefined && (!nested || !(array[i]?.[0] == 0))) { // Check if the element is [0] then that meas it is a previously compressed empty array
-                bitmap |= 1 << i;
+    setPassthrough(layer: number, on: boolean): void {
+        this.passthrough[layer] = on;
+        this.updateCallback();
+    }
+
+    // Bit n set: layer n passes keys down. Layers past the last one stay set, so all on is 0xFFFF.
+    passthroughMask(): number {
+        let mask = 0xFFFF;
+        this.passthrough.forEach((on, layer) => { if (!on) mask &= ~(1 << layer); });
+        return mask;
+    }
+
+    // Something outside changed what the editor shows, e.g. a setting in the inspector.
+    notify(): void {
+        this.updateCallback();
+    }
+
+    isConnected(): boolean {
+        return this.device !== undefined && this.device.opened;
+    }
+
+    // ---- Controls ----
+
+    getModules(layer: number = this.selectedLayer): ControlModule[] {
+        return this.modules[layer] ?? [];
+    }
+
+    moduleAt(x: number, y: number, layer: number = this.selectedLayer): ControlModule | undefined {
+        return this.getModules(layer).find((module) =>
+            x >= module.rect.x && x < module.rect.x + module.rect.w && y >= module.rect.y && y < module.rect.y + module.rect.h);
+    }
+
+    // Whether a control could sit on rect: on the grid and over no other control (but `ignore`).
+    regionFree(rect: Rect, layer: number = this.selectedLayer, ignore?: ControlModule): boolean {
+        if (rect.w < 1 || rect.h < 1 || rect.w > MODULE_MAX_SIZE || rect.h > MODULE_MAX_SIZE) return false;
+        if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > GRID_SIZE || rect.y + rect.h > GRID_SIZE) return false;
+        return !this.getModules(layer).some((module) => module !== ignore &&
+            rect.x < module.rect.x + module.rect.w && module.rect.x < rect.x + rect.w &&
+            rect.y < module.rect.y + module.rect.h && module.rect.y < rect.y + rect.h);
+    }
+
+    addModule(identifier: string, rect: Rect): ControlModule | undefined {
+        const ModuleClass = moduleRegistry[identifier];
+        if (ModuleClass === undefined) return undefined;
+        rect = placedRect(ModuleClass, rect);
+        if (!ModuleClass.fits(rect.w, rect.h) || !this.regionFree(rect)) return undefined;
+        const module = this.freshModule(ModuleClass, rect);
+        module.resized();
+        this.modules[this.selectedLayer].push(module);
+        this.updateCallback();
+        return module;
+    }
+
+    // Puts a control that is ready (e.g. pasted) on the selected layer, in place of `replace` if given.
+    placeModule(module: ControlModule, replace?: ControlModule): boolean {
+        const ModuleClass = module.constructor as unknown as ControlModuleClass;
+        if (!ModuleClass.fits(module.rect.w, module.rect.h) || !this.regionFree(module.rect, this.selectedLayer, replace)) return false;
+        const layerModules = this.modules[this.selectedLayer];
+        const index = replace ? layerModules.indexOf(replace) : -1;
+        if (index >= 0) layerModules.splice(index, 1, module);
+        else layerModules.push(module);
+        module.resized();
+        this.updateCallback();
+        return true;
+    }
+
+    // A control of another type on the same keys; its settings start over, as a new one's do.
+    replaceModule(module: ControlModule, identifier: string): ControlModule | undefined {
+        const ModuleClass = moduleRegistry[identifier];
+        if (ModuleClass === undefined) return undefined;
+        const replacement = this.freshModule(ModuleClass, placedRect(ModuleClass, module.rect));
+        return this.placeModule(replacement, module) ? replacement : undefined;
+    }
+
+    // A new control on rect, not placed yet; the caller calls resized() once it is. A copy of the last
+    // control of its type that was changed is made at that control's size, so resizing it applies the
+    // size presets: on one key relative over 3 (3x3), over more keys absolute unless the copy was a
+    // relative one over more keys. Without one: the defaults in a vivid color.
+    private freshModule(ModuleClass: ControlModuleClass, rect: Rect): ControlModule {
+        const template = this.templates[ModuleClass.identifier];
+        if (template && Array.isArray(template.config)) {
+            const module = new ModuleClass();
+            module.rect = { x: rect.x, y: rect.y, w: Number(template.size?.[0]) || rect.w, h: Number(template.size?.[1]) || rect.h };
+            try {
+                const config = JSON.parse(JSON.stringify(template.config));
+                if (module.import(config, { actionIdentifier: (index: number) => template.actionList?.[index] })) {
+                    module.rect = { ...rect };
+                    return module;
+                }
+            } catch (error) {
+                console.warn("The saved control does not load, starting from the defaults", error);
             }
         }
+        const module = new ModuleClass();
+        module.vivid?.(nextVividHue());
+        module.rect = { ...rect };
+        return module;
+    }
 
-        // Remove Empty Elements
-        var array = array.filter((value) => {
-            return value != undefined && (!nested || !(value?.[0] == 0)); // Same as above
-        })
+    // The user changed this control: new ones of its type start as a copy of it. Deleting it later
+    // keeps the copy.
+    rememberTemplate(module: ControlModule): void {
+        const identifier = (module.constructor as any).identifier;
+        const actionList: string[] = [];
+        const config = module.export(this.exportContext(actionList, true));
+        this.templates[identifier] = { size: [module.rect.w, module.rect.h], actionList, config: JSON.parse(JSON.stringify(config)) };
+        try {
+            localStorage.setItem(TEMPLATE_STORAGE, JSON.stringify(this.templates));
+        } catch {
+            // Private mode or full: it still lasts until the page reloads.
+        }
+    }
 
-        array = [bitmap].concat(array);
+    // A control's settings as plain data, the same whatever the model, to tell whether they changed.
+    configOf(module: ControlModule): string {
+        return JSON.stringify(module.export(this.exportContext([], true)));
+    }
 
-        return array
+    removeModule(module: ControlModule): void {
+        for (const layerModules of this.modules) {
+            const index = layerModules.indexOf(module);
+            if (index >= 0) layerModules.splice(index, 1);
+        }
+        this.updateCallback();
+    }
+
+    // Whether `module` may take `rect` on the selected layer: its size rules, on the grid, over no
+    // other control. A one key fader or XY pad needs a touch surface, unless it is one key already.
+    placementAllowed(module: ControlModule, rect: Rect): boolean {
+        const ModuleClass = module.constructor as unknown as ControlModuleClass;
+        const size = ModuleClass.fixedSize;
+        if (size && (rect.w !== size.w || rect.h !== size.h)) return false;
+        if (!ModuleClass.fits(rect.w, rect.h)) return false;
+        const single = rect.w === 1 && rect.h === 1;
+        const wasSingle = module.rect.w === 1 && module.rect.h === 1;
+        if (ModuleClass.keyNeedsTouch && single && !wasSingle && !modelHasTouch(get(deviceModel))) return false;
+        return this.regionFree(rect, this.selectedLayer, module);
+    }
+
+    moveModule(module: ControlModule, rect: Rect): boolean {
+        const ModuleClass = module.constructor as unknown as ControlModuleClass;
+        rect = placedRect(ModuleClass, rect);
+        if (!ModuleClass.fits(rect.w, rect.h) || !this.regionFree(rect, this.selectedLayer, module)) return false;
+        module.rect = rect;
+        module.resized();
+        this.updateCallback();
+        return true;
+    }
+
+    // One control as plain data, to copy and paste: [identifier, action list, config].
+    copyModule(module: ControlModule): any {
+        const actionList: string[] = [];
+        const config = module.export(this.exportContext(actionList));
+        return { identifier: (module.constructor as any).identifier, size: [module.rect.w, module.rect.h], actionList, config };
+    }
+
+    pasteModule(copied: any, at: [number, number], replace?: ControlModule): ControlModule | undefined {
+        const ModuleClass = moduleRegistry[copied?.identifier];
+        if (ModuleClass === undefined || !Array.isArray(copied.config) || !Array.isArray(copied.actionList)) return undefined;
+        const module = new ModuleClass();
+        module.rect = placedRect(ModuleClass, { x: at[0], y: at[1], w: Number(copied.size?.[0]) || 1, h: Number(copied.size?.[1]) || 1 });
+        if (!module.import(copied.config, { actionIdentifier: (index: number) => copied.actionList[index] })) return undefined;
+        return this.placeModule(module, replace) ? module : undefined;
+    }
+
+    // The zones the map's MPE notes play in, on every layer, with these zones on.
+    mpeZonesInUse(zones: MpeZones): MpeZone[] {
+        const used = new Set<MpeZone>();
+        for (const module of this.modules.flat()) {
+            for (const zone of module.mpeZones?.() ?? []) {
+                const playing = playingZone(zones, zone);
+                if (playing !== 0) used.add(playing);
+            }
+        }
+        return [...used];
+    }
+
+    private exportContext(actionList: string[], touch: boolean = modelHasTouch(get(deviceModel)), zones?: MpeZones): ModuleExportContext {
+        return {
+            touch,
+            zones,
+            actionIndex: (identifier: string): number => {
+                let index = actionList.indexOf(identifier);
+                if (index === -1) {
+                    actionList.push(identifier);
+                    index = actionList.length - 1;
+                }
+                return index;
+            },
+        };
     }
 
     updateEditorState(state: EditorState) {
@@ -240,178 +406,98 @@ export class Editor {
         this.updateCallback();
     }
 
-    generateUAD() {
-        var uad: UniversalActionDesciptor = {
-            uad_version: 0,
+    // UAD 1: every control is [controlIndex, layer, x, y, width, height, ...config]; actions only live
+    // in buttons and 5D keys. See Applications/CustomControlMap/UAD_FORMAT.md in Matrix OS.
+    generateUAD(): UniversalActionDesciptor {
+        const touch = modelHasTouch(get(deviceModel));
+        const zones = get(mpeZones);
+        const uad: UniversalActionDesciptor = {
+            uad_version: UAD_VERSION,
             action_list: [],
-            effect_list: [],
+            module_list: [],
+            // The MPE zones only mean something with a touch surface's MPE notes.
+            ...(touch ? { mpe: zonesToArray(zones) } : {}),
             devices: []
         }
 
-        //TODO: Data are hardcoded for now - Pending for dynamic device support
-        var deviceData: UniversalActionDesciptorDevice = {
-            name: "Matrix",
-            id: [0x0203, 0x1040],
-            size: [8, 8],
+        const deviceData: UniversalActionDesciptorDevice = {
+            name: get(deviceModel),
+            id: [0x0203, this.device?.productId ?? 0x1040],
+            size: [GRID_SIZE, GRID_SIZE],
             layers: this.getLayerCount(),
-            effects: [],
-            actions: []
+            passthrough: this.passthroughMask(),
+            modules: []
         }
 
-        // Fetch All Actions
-        for (let x = 0; x < 8; x++) {
-            deviceData.actions.push([])
-            for (let y = 0; y < 8; y++) {
-                deviceData.actions[x].push([])
-                for (let layer = 0; layer < this.getLayerCount(); layer++) {
-                    deviceData.actions[x][y].push([])
-                    for (let action = 0; action < this.data[layer]?.[x]?.[y]?.actions.length; action++) {
-                        var local_action = this.data[layer][x][y].actions[action];
-
-                        var local_action_identifier = local_action.constructor.identifier;
-
-                        var local_action_data = local_action.export();
-                        if (local_action_data === undefined) {
-                            continue;
-                        }
-
-                        var action_index = uad.action_list.indexOf(local_action_identifier);
-
-                        if (action_index === -1) {
-                            uad.action_list.push(local_action_identifier);
-                            action_index = uad.action_list.length - 1;
-                        }
-
-                        deviceData.actions[x][y][layer].push([action_index].concat(local_action_data))
-                    }
-
-                    if (deviceData.actions[x][y][layer].length === 0) {
-                        deviceData.actions[x][y][layer] = undefined;
-                    }
-                }
-                deviceData.actions[x][y] = this.compressArray(deviceData.actions[x][y]);
-                deviceData.actions[x][y] = [deviceData.actions[x][y][0], ...deviceData.actions[x][y].slice(1).reverse()]; // Reverse the array to enable passthrough serial reading
-            }
-            deviceData.actions[x] = this.compressArray(deviceData.actions[x], true);
-        }
-        deviceData.actions = this.compressArray(deviceData.actions, true);
-
-        // Add Effects
+        const ctx = this.exportContext(uad.action_list, touch, zones);
         for (let layer = 0; layer < this.getLayerCount(); layer++) {
-            deviceData.effects.push([]);
-            for (let x = 0; x < 8; x++) {
-                deviceData.effects[layer].push([]);
-                for (let y = 0; y < 8; y++) {
-                    deviceData.effects[layer][x].push([]);
-
-                    if (!this.data[layer]?.[x]?.[y]?.effects) {
-                        continue;
-                    }
-
-                    for (let effect = 0; effect < this.data[layer][x][y].effects.length; effect++) {
-                        var local_effect = this.data[layer][x][y].effects[effect];
-                        var local_effect_identifier = local_effect.constructor.identifier;
-                        var local_effect_data = local_effect.export();
-
-                        if (local_effect_data === undefined) {
-                            continue;
-                        }
-
-                        var effect_index = uad.effect_list.indexOf(local_effect_identifier);
-
-                        if (effect_index === -1) {
-                            uad.effect_list.push(local_effect_identifier);
-                            effect_index = uad.effect_list.length - 1;
-                        }
-
-                        deviceData.effects[layer][x][y].push([effect_index].concat(local_effect_data));
-                    }
-
-                    if (deviceData.effects[layer][x][y].length === 0) {
-                        deviceData.effects[layer][x][y] = undefined;
-                    }
+            for (const module of this.getModules(layer)) {
+                const config = module.export(ctx);
+                if (config === undefined) continue;
+                const identifier = (module.constructor as any).identifier;
+                let moduleIndex = uad.module_list.indexOf(identifier);
+                if (moduleIndex === -1) {
+                    uad.module_list.push(identifier);
+                    moduleIndex = uad.module_list.length - 1;
                 }
-                deviceData.effects[layer][x] = this.compressArray(deviceData.effects[layer][x]);
+                deviceData.modules.push([moduleIndex, layer, module.rect.x, module.rect.y, module.rect.w, module.rect.h, ...config]);
             }
-            deviceData.effects[layer] = this.compressArray(deviceData.effects[layer], true);
         }
-        deviceData.effects = this.compressArray(deviceData.effects, true);
 
         uad.devices.push(deviceData);
 
         return uad;
     }
 
-    bitmapToArray(bitmap: number, length: number): number[] {
-        var newArray: number[] = [];
-
-        // For 1010101, generate [0,2,4,6]
-        for (let i = 0; i < length; i++) {
-            if (BigInt(bitmap) & (BigInt(1) << BigInt(i))) {
-                newArray.push(i)
-            }
-        }
-
-        return newArray;
-    }
-
     loadUAD(uad: UniversalActionDesciptor) {
+        if (uad === undefined || uad === null || typeof uad !== "object") {
+            throw new Error(get(t)('editor.map_invalid'));
+        }
+        if (uad.uad_version !== UAD_VERSION) {
+            const newer = typeof uad.uad_version === "number" && uad.uad_version > UAD_VERSION;
+            throw new Error(get(t)(newer ? 'editor.map_new_version' : 'editor.map_old_version', { version: String(uad.uad_version) }));
+        }
+        const device = uad.devices?.[0];
+        if (device === undefined || !Array.isArray(device.modules ?? [])) {
+            throw new Error(get(t)('editor.map_invalid'));
+        }
+
         this.clear();
-        if (uad === undefined) {
-            console.error("UAD is undefined")
-            return;
+        while (this.getLayerCount() < Math.max(1, Math.min(16, Number(device.layers) || 1))) {
+            this.modules.push([]);
+        }
+        // A map without a passthrough mask passes keys down on every layer.
+        const passthrough = device.passthrough === undefined ? 0xFFFF : Number(device.passthrough);
+        this.passthrough = this.modules.map((_, layer) => ((passthrough >> layer) & 1) === 1);
+
+        // A connected device keeps its own model; otherwise the map's comes back.
+        if (!get(deviceModelLocked) && isDeviceModel(device.name)) {
+            deviceModel.set(device.name);
         }
 
-        while (this.getLayerCount() < uad.devices[0].layers) {
-            this.createLayer();
-        }
+        // A map without zones has the default ones: a lower zone of 15.
+        mpeZones.set(zonesFromArray(uad.mpe));
 
-        let actions_to_load = uad.devices[0].actions;
-
-        // iteratur through the array to load actions
-        let x_map = this.bitmapToArray(Number(actions_to_load[0]), uad.devices[0].size[0]);
-        for (var [x_index, x] of x_map.entries()) {
-            // console.log(`X: ${x}`)
-            let y_map = this.bitmapToArray(Number(actions_to_load[x_index + 1][0]), uad.devices[0].size[1]);
-            for (var [y_index, y] of y_map.entries()) {
-                // console.log(`X: ${x} Y: ${y}`)
-                let layer_map = this.bitmapToArray(Number(actions_to_load[x_index + 1][y_index + 1][0]), uad.devices[0].layers);
-                for (var [layer_index, layer] of layer_map.entries()) {
-                    // console.log(`X: ${x} Y: ${y} Layer: ${layer}`)
-                    var layer_array_len = actions_to_load[x_index + 1][y_index + 1].length;
-                    for (var action of actions_to_load[x_index + 1][y_index + 1][layer_array_len - layer_index - 1]) {
-                        var action_type = uad.action_list[action[0]];
-
-                        // Create new action
-                        this.data[layer]?.[x]?.[y].actions.push(new actions[action_type]);
-                        //Import data into action
-                        this.data[layer]?.[x]?.[y].actions[this.data[layer]?.[x]?.[y].actions.length - 1].import(action.slice(1));
-                    }
-                }
+        const module_list: string[] = uad.module_list ?? [];
+        const action_list: string[] = uad.action_list ?? [];
+        const ctx: ModuleImportContext = { actionIdentifier: (index: number) => action_list[index] };
+        for (const entry of device.modules ?? []) {
+            if (!Array.isArray(entry) || entry.length < 6) continue;
+            const ModuleClass = moduleRegistry[module_list[Number(entry[0])]];
+            const layer = Number(entry[1]);
+            let rect: Rect = { x: Number(entry[2]), y: Number(entry[3]), w: Number(entry[4]), h: Number(entry[5]) };
+            if (ModuleClass !== undefined) rect = placedRect(ModuleClass, rect);
+            if (ModuleClass === undefined || layer < 0 || layer >= this.getLayerCount() || !this.regionFree(rect, layer)) {
+                console.warn("Skipping a control that does not fit or is unknown", entry);
+                continue;
             }
-        }
-
-        let effects_to_load = uad.devices[0].effects;
-
-        // iterate through the array to load effects
-        let layer_map = this.bitmapToArray(Number(effects_to_load[0]), uad.devices[0].layers);
-        for (var [layer_index, layer] of layer_map.entries()) {
-            let x_map = this.bitmapToArray(Number(effects_to_load[layer_index + 1][0]), uad.devices[0].size[0]);
-            for (var [x_index, x] of x_map.entries()) {
-                // console.log(`Layer: ${layer} X: ${x}`)
-                let y_map = this.bitmapToArray(Number(effects_to_load[layer_index + 1][x_index + 1][0]), uad.devices[0].size[1]);
-                for (var [y_index, y] of y_map.entries()) {
-                    // console.log(`Layer: ${layer} X: ${x} Y: ${y}`)
-                    for (var effect of effects_to_load[layer_index + 1][x_index + 1][y_index + 1]) {
-                        var effect_type = uad.effect_list[effect[0]];
-
-                        // Create new effect
-                        this.data[layer]?.[x]?.[y].effects.push(new effects[effect_type]);
-                        // Import data into effect
-                        this.data[layer]?.[x]?.[y].effects[this.data[layer]?.[x]?.[y].effects.length - 1].import(effect.slice(1));
-                    }
-                }
+            const module = new ModuleClass();
+            module.rect = rect;
+            if (!module.import(entry.slice(6), ctx)) {
+                console.warn("Skipping a control with a bad config", entry);
+                continue;
             }
+            this.modules[layer].push(module);
         }
 
         this.updateCallback();
@@ -546,101 +632,172 @@ export class Editor {
 
     
 
-    async connect() : Promise<bool> {
+    // ---- Device ----
+
+    private watchingDevices = false;
+    private autoConnecting = false;
+
+    // Called once by the page. Connects a Mystrix the browser already allowed, without asking, now
+    // and whenever one is plugged in (also when it comes back after a firmware update), and shows it
+    // as gone when it is unplugged. The device picker only opens from connect(), on a click.
+    watchDevices(): void {
+        if (this.watchingDevices || typeof navigator === "undefined" || !("hid" in navigator)) return;
+        this.watchingDevices = true;
+
+        navigator.hid.addEventListener("connect", (event: HIDConnectionEvent) => {
+            if (this.device !== undefined || !matchesMystrix(event.device)) return;
+            // A Mystrix shows up once for each of its HID interfaces: let them all arrive, then pick.
+            setTimeout(() => {
+                navigator.hid.getDevices()
+                    .then((devices) => this.autoConnect(devices))
+                    .catch((error) => console.error("HID: could not list the allowed devices", error));
+            }, 500);
+        });
+
+        navigator.hid.addEventListener("disconnect", (event: HIDConnectionEvent) => {
+            if (event.device === this.device) {
+                console.log("Device disconnected");
+                this.dropDevice();
+            }
+        });
+
+        navigator.hid.getDevices()
+            .then((devices) => this.autoConnect(devices))
+            .catch((error) => console.error("HID: could not list the allowed devices", error));
+    }
+
+    // One try, quietly: no popup, errors go to the console.
+    private async autoConnect(devices: HIDDevice[]): Promise<void> {
+        if (this.device !== undefined || this.autoConnecting) return;
+        const device = pickMystrix(devices);
+        if (device === undefined) return;
+        this.autoConnecting = true;
+        try {
+            await this.attach(device);
+            if (await this.handshake(device, false)) {
+                console.log(`HID: connected to ${device.productName}`);
+            } else {
+                console.log(`HID: ${device.productName} is connected, Custom Control Map is not running on it`);
+            }
+        } catch (error) {
+            console.error(`HID: could not connect to ${device.productName}`, error);
+        } finally {
+            this.autoConnecting = false;
+            this.updateCallback();
+        }
+    }
+
+    // Opens the device and takes its model from it, as a connect from the device picker does.
+    private async attach(device: HIDDevice): Promise<void> {
+        if (!device.opened) await device.open();
+        this.device = device;
+        this.deviceDesc = undefined;
+        // The map is for the device that is connected: its model decides what is offered.
+        const model = modelFromProductName(device.productName);
+        if (model !== undefined) {
+            deviceModel.set(model);
+            deviceModelLocked.set(true);
+        }
+    }
+
+    private dropDevice(): void {
+        this.device = undefined;
+        this.deviceDesc = undefined;
+        deviceModelLocked.set(false);
+        // A popup that is up keeps its message (and stays closable); the status dot goes offline.
+        if (this.editorStateViewer) this.updateCallback();
+        else this.updateEditorState(EditorState.DISCONNECTED);
+    }
+
+    // Checks that Custom Control Map runs on the device and reads its descriptor. `show` walks the
+    // status popup through it, as an import or upload does; without it only the status dot changes.
+    private async handshake(device: HIDDevice, show: boolean): Promise<boolean> {
+        if (show) this.updateEditorState(EditorState.CHECKING_IN_APP);
+        let inApp = false;
+        try {
+            inApp = await this.checkDeviceInAPP(device);
+        } catch (error) {
+            console.error("HID: no answer from the device", error);
+        }
+        if (!inApp) {
+            if (show) this.updateEditorState(EditorState.DEVICE_NOT_IN_APP);
+            console.log("Device is not in Custom Control Map APP");
+            return false;
+        }
+
+        // TODO Check if version is supported
+        if (show) this.updateEditorState(EditorState.FETCHING_DEVICE_DESCRIPTOR);
+        try {
+            this.deviceDesc = await this.getDeviceDescriptor(device);
+        } catch (error) {
+            this.deviceDesc = undefined;
+            console.error("HID: could not read the device descriptor", error);
+        }
+        if (this.deviceDesc === undefined) {
+            if (show) this.updateEditorState(EditorState.FETCHING_DEVICE_DESCRIPTOR_ERROR);
+            console.log("Failed to get device descriptor");
+            return false;
+        }
+        console.log("Device Descriptor fetched");
+        console.log(this.deviceDesc);
+
+        // Without the popup, say it is connected unless the popup is up with something else.
+        if (!show && !this.editorStateViewer) {
+            this.editorState = EditorState.CONNECTED;
+            this.updateCallback();
+        }
+        return true;
+    }
+
+    // Before an import or upload: the device connected already, by hand or by itself, or one the
+    // browser allowed before, or else the one picked in the browser's device picker.
+    async connect() : Promise<boolean> {
         // Check if HID is supported
         if (!("hid" in navigator)) {
             this.updateEditorState(EditorState.BROWSER_NOT_SUPPORTED);
             console.log("HID is not supported");
-            // alert("HID is not supported in this browser");
             return false;
         }
+        this.watchDevices();
 
-        // Check if existing connect is open. If so close
+        if (this.device !== undefined && this.device.opened) {
+            return this.handshake(this.device, true);
+        }
         if (this.device !== undefined) {
-            this.device.close();
-            this.updateEditorState(EditorState.DISCONNECTED);
-            this.device = undefined;
+            this.dropDevice();
         }
 
-        // Get valid HID device
+        let device: HIDDevice | undefined = undefined;
         try {
-            this.updateEditorState(EditorState.USER_SELECTING_DEVICE);
-            const devices = await navigator.hid.requestDevice({
-                filters: [
-                    {
-                        vendorId: 0x0203
-                    }
-                ],
-            });
-            this.device = devices[0];
+            device = pickMystrix(await navigator.hid.getDevices());
         } catch (error) {
-            this.updateEditorState(EditorState.NO_DEVICE_SELECTED);
-            console.log("No device was selected.");
-            return false;
+            console.error("HID: could not list the allowed devices", error);
         }
 
-        // Remove device if disconnected
-        navigator.hid.addEventListener("disconnect", (event) => {
-            if (event.device === this.device) {
-                this.updateEditorState(EditorState.DISCONNECTED);
-                console.log("Device disconnected");
-                this.device = undefined;
+        if (device === undefined) {
+            try {
+                this.updateEditorState(EditorState.USER_SELECTING_DEVICE);
+                device = pickMystrix(await navigator.hid.requestDevice({ filters: MYSTRIX_FILTERS }));
+            } catch (error) {
+                console.log("No device was selected.");
             }
-        });
+        }
 
-        // Log device name
-        if (this.device === undefined) {
+        if (device === undefined) {
             this.updateEditorState(EditorState.NO_DEVICE_SELECTED);
             console.log("No device was selected.");
-            // alert("No device was selected.");
-            return false;
-        } else {
-            console.log(`HID: ${this.device.productName}`);
-        }
-
-        // Open device
-        if (!this.device.opened) {
-            await this.device.open();
-        }
-
-        this.updateEditorState(EditorState.CHECKING_IN_APP);
-        var deviceInAPP = await this.checkDeviceInAPP(this.device);
-
-        if(!deviceInAPP) {
-            this.updateEditorState(EditorState.DEVICE_NOT_IN_APP);
-            console.log("Device is not in Custom Control Map APP");
-            // alert("Device is not in Custom Control Map APP");
             return false;
         }
 
-        // Get Device Descriptor
-        // TODO Check if version is supported
-        this.updateEditorState(EditorState.FETCHING_DEVICE_DESCRIPTOR);
-        this.deviceDesc = await this.getDeviceDescriptor(this.device);
-
-        if (this.deviceDesc === undefined) {
-            this.updateEditorState(EditorState.FETCHING_DEVICE_DESCRIPTOR_ERROR);
-            console.log("Failed to get device descriptor");
-            // alert("Failed to get device descriptor");
-            return false;
-        } else {
-            console.log("Device Descriptor fetched");
-            console.log(this.deviceDesc);
-        }
-
-        return true;
+        console.log(`HID: ${device.productName}`);
+        await this.attach(device);
+        return this.handshake(device, true);
     }
 
     getDevice(): Promise<HIDDevice | undefined> {
         return new Promise(async (resolve, reject) => {
             try {
-                const filters = [
-                    {
-                        vendorId: 0x0203
-                    }
-                ];
-                
-                const [device] = await navigator.hid.requestDevice({ filters });
+                const [device] = await navigator.hid.requestDevice({ filters: MYSTRIX_FILTERS });
                 resolve(device);
             } catch (error) {
                 reject(error);
@@ -742,6 +899,14 @@ export class Editor {
                 this.errorMessage = "Failed to generate map: " + error.message;
                 this.updateEditorState(EditorState.GENERATING_UAD_ERROR);
                 console.error(this.errorMessage);
+                return;
+            }
+
+            // Firmware reads one major version of the map format only.
+            const version = this.deviceDesc?.uadVersion;
+            if (version !== undefined && version[0] !== UAD_VERSION) {
+                this.errorMessage = get(t)('editor.firmware_mismatch', { version: `${version[0]}.${version[1]}` });
+                this.updateEditorState(EditorState.UPLOAD_ERROR);
                 return;
             }
 

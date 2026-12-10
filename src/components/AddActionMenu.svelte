@@ -1,18 +1,18 @@
 <script lang="ts">
-    import { actions, effects } from "./actionbodies/ActionRegistry";
-    import type { ActionType } from "$lib/types/ActionType";
-    import { createEventDispatcher, SvelteComponent } from 'svelte';
+    import { actions } from "./actionbodies/ActionRegistry";
+    import { ACTION_TYPES } from "$lib/controls/ActionEntry";
+    import { createEventDispatcher } from 'svelte';
 
     export let show: boolean = false;
-    export let type:ActionType = "action";
+    export let current: string | undefined = undefined; // Marked as the type already picked
 
     import {t} from "$lib/translations";
-    
+
     const dispatch = createEventDispatcher();
 
-    function clickOutside(node) {
-        const handleClick = (event) => {
-            if (!node.contains(event.target)) {
+    function clickOutside(node: HTMLElement) {
+        const handleClick = (event: MouseEvent) => {
+            if (!node.contains(event.target as Node)) {
                 node.dispatchEvent(new CustomEvent("outclick"));
 
                 setTimeout(() => show = false, 0) // This way, the UI even hides if the Enabling Button was clicked to hide it again
@@ -35,94 +35,108 @@
 
         show = false;
     }
+
+    const entries: [string, any][] = ACTION_TYPES.filter((identifier) => actions[identifier] !== undefined)
+        .map((identifier) => [identifier, actions[identifier]]);
 </script>
 
 {#if show}
     <div class="menu-container" use:clickOutside on:outclick={() => (show = false)}>
-        <div class="menu-action-list">
-            {#each Object.entries({"action": actions, "effect": effects}[type] ) as action}
-                    <div class="menu-action-item" on:click={() => addAction(action[0])}>
-                        <div class="icon-section">
-                            <svelte:component this={action[1].icon} size={24}/>
-                        </div>
-
-                        <div class="label-section">
-                            <span>{$t(action[1].description)}</span>
-                        </div>
-                    </div>
-            {/each}
-        </div>
+        {#each entries as [identifier, ActionClass]}
+            <button class="menu-action-item" class:current={identifier === current} on:click={() => addAction(identifier)}>
+                <span class="icon-section">
+                    <svelte:component this={ActionClass.icon} size={16}/>
+                </span>
+                <span class="label-section">
+                    {$t(ActionClass.description)}
+                    {#if ActionClass.hint}<span class="label-hint">{$t(ActionClass.hint)}</span>{/if}
+                </span>
+            </button>
+        {/each}
     </div>
 {/if}
 
 <style lang="scss">
     .menu-container {
-        width: 300px;
-        max-height: 325px;
-        border-radius: 8px;
-        border: 1px solid lightgray;
-        filter: drop-shadow(1px 2px 2px #818181);
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        right: 0;
+        z-index: 50;
 
-        background-color: white;
+        max-height: 320px;
+        overflow-y: auto;
+        padding: 4px;
+
+        border-radius: var(--radius-lg);
+        border: 1px solid var(--border-strong);
+        background-color: var(--bg-2);
+        box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
 
         display: flex;
-        gap: 10px;
         flex-direction: column;
+        gap: 2px;
+    }
 
-        .menu-action-list {
-            width: 100%;
-            height: 100%;
+    .menu-action-item {
+        min-height: 36px;
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 10px;
 
-            overflow-x: hidden;
-            overflow-y: auto;
+        border: none;
+        border-radius: var(--radius);
+        background: none;
+        color: var(--text);
+        text-align: left;
+        font-size: 0.8rem;
 
+        transition: background-color 0.1s ease, color 0.1s ease;
+
+        &:hover {
+            background: var(--accent-soft);
+            color: var(--text-strong);
+
+            .icon-section {
+                color: var(--accent);
+            }
+        }
+
+        .icon-section {
+            width: 26px;
+            height: 26px;
+            flex-shrink: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: var(--radius);
+            background: rgba(255, 255, 255, 0.04);
+            color: var(--muted);
+        }
+
+        &.current {
+            color: var(--text-strong);
+
+            .icon-section {
+                color: var(--bg-0);
+                background: var(--text-strong);
+            }
+        }
+
+        .label-section {
             display: flex;
             flex-direction: column;
-            gap: 10px;
+            gap: 1px;
+            line-height: 1.35;
+            user-select: none;
+            -webkit-user-select: none;
+        }
 
-            box-sizing: border-box;
-            padding: 8px;
-
-            .menu-action-item {
-                height: 50px;
-                width: 100%;
-                display: flex;
-
-                background: #dde8fd;
-                border-radius: 4px;
-
-                transition: background-color 0.1s ease;
-
-                cursor: pointer;
-
-                &:hover {
-                    background: #c8dbfa;
-                }
-
-                .icon-section {
-                    height: 100%;
-                    aspect-ratio: 1/1;
-
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                }
-
-                .label-section {
-                    width: 100%;
-
-                    display: flex;
-                    align-items: center;
-                    text-indent: 10px;
-
-                    font-family: "Roboto", sans-serif;
-
-                    user-select: none;
-                    -webkit-user-select: none;
-                    -ms-user-select: none;
-                    -moz-user-select: none;
-                }
-            }
+        .label-hint {
+            font-size: 0.7rem;
+            color: var(--muted);
         }
     }
 </style>

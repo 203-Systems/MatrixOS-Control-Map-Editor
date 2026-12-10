@@ -65,40 +65,49 @@
 
 <style lang="scss">
     .numeric-up-down-body {
-        min-width: 60px;
-        height: 32px;
+        min-width: 72px;
+        height: var(--field-height);
 
-        background: white;
-        border: 1px solid gray;
-        border-radius: 6px;
+        background: var(--field-bg);
+        border: 1px solid var(--field-border);
+        border-radius: var(--radius);
 
         display: flex;
         overflow: hidden;
+        transition: border-color 0.12s;
 
         user-select: none;
         -webkit-user-select: none;
-        -ms-user-select: none;
-        -moz-user-select: none;
+
+        &:hover, &:focus-within {
+            border-color: var(--field-hover);
+        }
 
         input {
             width: 100%;
+            min-width: 0;
             outline: 0;
             border: none;
-            text-indent: 8px;
+            background: none;
+            padding: 0 8px;
+            color: var(--text);
 
-            font-family: Inter, sans-serif;
-            font-size: 14px;
+            font-family: var(--mono);
+            font-size: 0.78rem;
 
-            &::-webkit-inner-spin-button {
+            -moz-appearance: textfield;
+
+            &::-webkit-inner-spin-button, &::-webkit-outer-spin-button {
                 -webkit-appearance: none;
                 margin: 0;
             }
         }
 
         .numeric-up-down-buttons-container {
-            width: 18px;
+            width: 20px;
             flex-shrink: 0;
-            background: lightgray;
+            border-left: 1px solid var(--field-border);
+            color: var(--muted);
             cursor: pointer;
 
             .num-button {
@@ -108,7 +117,8 @@
                 align-items: center;
 
                 &:hover {
-                    background-color: #b7b7b7;
+                    background-color: rgba(255, 255, 255, 0.08);
+                    color: var(--text-strong);
                 }
             }
         }

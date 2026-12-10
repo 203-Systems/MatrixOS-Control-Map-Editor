@@ -1,1 +1,0 @@
-export type ActionType = "action" | "effect";
