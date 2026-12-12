@@ -603,30 +603,40 @@ export class Editor {
     }
 
     async requestReportToDevice(device: HIDDevice, payload: Uint8Array, system: boolean  = false, retry: number = 3): Promise<Uint8Array | undefined> {
-        // Ensure sendReportToDevice is successful before proceeding
-        const sendSuccess = await this.sendReportToDevice(device, payload, system, retry);
-        if (!sendSuccess) {
-            throw new Error('Failed to send report to device');
-        }
-    
         const TIMEOUT_DURATION = 1000;
-    
-        return new Promise((resolve, reject) => {
-            const timeout = setTimeout(() => {
-                device.removeEventListener('inputreport', onInputReport);
-                reject(new Error('Timeout waiting for device report'));
-            }, TIMEOUT_DURATION);
-    
-            function onInputReport(event: HIDInputReportEvent) {
+        // The reply comes back under the report ID the request went out on. The device sends its other
+        // reports through the same HID device: loading a map that uses the gamepad sends the gamepad's
+        // rest position, and so does a touch on a gamepad key. Those are not the reply.
+        const replyReportId = system ? 0xCB : 0xFF;
+
+        let onInputReport: (event: HIDInputReportEvent) => void = () => {};
+        let timeout: ReturnType<typeof setTimeout> | undefined;
+        // Listening starts before the request is sent, so that a quick reply is not missed.
+        const reply = new Promise<Uint8Array>((resolve) => {
+            onInputReport = (event: HIDInputReportEvent) => {
+                if (event.reportId !== replyReportId) {
+                    return;
+                }
                 console.log("Received Input Report");
-                clearTimeout(timeout); // Clear the timeout to avoid false timeout error
-                device.removeEventListener('inputreport', onInputReport); // Clean up event listener
                 resolve(new Uint8Array(event.data.buffer, event.data.byteOffset, event.data.byteLength));
-            }
-    
-            // Add the listener for input reports
+            };
             device.addEventListener('inputreport', onInputReport);
         });
+
+        try {
+            const sendSuccess = await this.sendReportToDevice(device, payload, system, retry);
+            if (!sendSuccess) {
+                throw new Error('Failed to send report to device');
+            }
+            // The time allowed is for the device to answer, so it starts once the request is out.
+            const timedOut = new Promise<never>((_, reject) => {
+                timeout = setTimeout(() => reject(new Error('Timeout waiting for device report')), TIMEOUT_DURATION);
+            });
+            return await Promise.race([reply, timedOut]);
+        } finally {
+            clearTimeout(timeout);
+            device.removeEventListener('inputreport', onInputReport);
+        }
     }
     
 
